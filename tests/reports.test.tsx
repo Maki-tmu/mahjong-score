@@ -38,9 +38,9 @@ describe('日本語の成績画面', () => {
     expect(sheet).not.toContain('<button')
   })
 })
-it('チップ差により最終順位が入れ替わる',()=>{
+it('麻雀ポイント順位を優先しチップ込み成績を別に表示する',()=>{
   const html=renderToStaticMarkup(<Share {...props} session={{...session,endedAt:when,chips:[-20,20,0,0]}} onBack={()=>{}}/>)
-  expect(html.indexOf('南家')).toBeLessThan(html.indexOf('東家'))
+  expect(html.indexOf('東家')).toBeLessThan(html.indexOf('南家'))
   expect(html).toContain('+20枚')
   expect(html).toContain('-20枚')
   expect(html).toContain('+52.1')
@@ -50,7 +50,7 @@ it('半荘を順に並べて最下段に各人のチップ込み合計を表示�
   const games=[game,{...game,id:'g2',scores:game.scores.slice().reverse()}]
   const html=renderToStaticMarkup(<RoundTable players={players} games={games} chips={[2,0,0,-2]}/>)
   expect(html.indexOf('第1戦')).toBeLessThan(html.indexOf('第2戦'))
-  const total=html.split('>合計</th>')[1]
+  const total=html.split('>チップ込み計</th>')[1]
   expect(total.match(/[+-]\d+\.\d/g)).toEqual(['+13.4','-9.4','-9.4','+5.4'])
 })
 it('4人同点の半荘は各順位0.25回として1位から4位の順で表示する',()=>{

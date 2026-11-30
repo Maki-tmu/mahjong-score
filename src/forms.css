@@ -1,0 +1,5 @@
+.member .selfPick { flex: none; display: inline-flex; align-items: center; gap: .25rem; min-height: 44px; }
+.selfPick input { width: 1.15rem; min-height: 1.15rem; height: 1.15rem; margin: 0; accent-color: #155e4c; }
+.number .rankPick { flex: none; width: 4.7rem; margin: 0; }
+.member > label:first-of-type { min-width: 0; }
+.member + button { margin-top: .75rem; }

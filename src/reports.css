@@ -43,3 +43,5 @@
 .rp-stack{width:100%;padding:0;border:0;background:none;display:flex;flex-direction:column;height:168px;max-width:72px;margin:0 auto 4px;border-radius:4px;overflow:hidden}
 .rp-stack>.rp-segment{display:grid;place-items:center;overflow:hidden}
 .rp-segment>span{background:#fff;color:#21372d;border-radius:4px;padding:0 3px;font-size:.75rem;line-height:1.25;font-weight:650}
+.self-row{background:#e9f6ee}.self-row .rp-name{font-size:1.05rem;font-weight:750}
+.bonus-summary{border-top:1px solid #dce5df;margin-top:12px;padding-top:12px}.bonus-summary span{display:inline-block;margin-right:6px}

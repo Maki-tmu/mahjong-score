@@ -1,0 +1,9 @@
+.an-metrics{margin-top:16px}
+.an-plot{height:215px;width:100%;min-width:0}
+.an-list{display:grid;gap:8px}
+.an-meeting{display:grid;gap:5px;text-align:left;padding:12px 14px;min-width:0;width:100%;background:#fbfcfb}
+.an-meeting strong{font-size:1.04rem}.an-meeting>span:last-child{font-size:.86rem}
+.an-datetime{font-size:.8rem;color:#5c6d62;font-weight:450}
+.an-distribution{display:grid;gap:10px;margin:12px 0}
+.an-distribution>div{display:grid;grid-template-columns:32px minmax(30px,1fr) auto;align-items:center;gap:8px}
+.an-track{height:12px;background:#edf0ee;border-radius:4px;overflow:hidden}.an-track i{display:block;height:100%}

@@ -2,7 +2,7 @@ import {describe, it, expect, beforeEach, vi} from 'vitest'
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import sample from '../sample/mahjong-backup-example.json'
-import {score, stats, validScores, parseScore, remainingScore, formatPoints, backup, restore, resultsCsv, statsCsv} from '../src/core'
+import {score, stats, validScores, parseScore, remainingScore, formatPoints, backup, restore, resultsCsv, statsCsv, gameResults, validRanks, validPoints, sessionPlayers, type Game} from '../src/core'
 
 const fixture = () => restore(JSON.stringify(sample))
 
@@ -78,6 +78,51 @@ describe('集計・出力', () => {
 })
 describe('端末保存',()=>{
   beforeEach(async()=>{ await Dexie.delete('mahjong-score'); vi.resetModules() })
+  it('旧DBの席順と上家取りを使って移行し、移行前JSONも保存する',async()=>{
+    const v1 = new Dexie('mahjong-score')
+    v1.version(1).stores({players:'id,seat',sessions:'id,startedAt',games:'id,sessionId,sequence',gameResults:'[gameId+playerId],gameId',bonusRecords:'[sessionId+playerId],sessionId',settings:'id'})
+    const s=fixture()
+    const players = [...s.players].reverse()
+    await v1.table('players').bulkAdd(players.map((p,seat)=>({...p,seat})))
+    const {playerIds:_ids, chips, ...session}=s.sessions[0]
+    await v1.table('sessions').put(session)
+    const {mode:_mode,scores,...game}=s.games[1]
+    const rankOrder=[1,0,2,3]
+    await v1.table('games').put({...game,sequence:0,gameNumber:1,rankOrder})
+    await v1.table('gameResults').bulkAdd(players.map((p,i)=>({gameId:game.id,playerId:p.id,rawScore:scores[i]})))
+    await v1.table('bonusRecords').bulkAdd(players.map((p,i)=>({sessionId:session.id,playerId:p.id,chipDifference:chips![i]})))
+    await v1.table('settings').put({id:'app',schemaVersion:1,revision:6,initialized:true})
+    v1.close()
+    const a=await import('../src/core')
+    const loaded=await a.load()
+    expect(loaded.sessions[0].playerIds).toEqual(players.map(p=>p.id))
+    expect(loaded.sessions[0].chips).toEqual(chips)
+    expect(a.gameResults(loaded.games[0])).toEqual(score(scores,rankOrder))
+    const snapshot=await a.migrationBackup()
+    expect(JSON.parse(snapshot!).schemaVersion).toBe(1)
+    expect(a.restore(snapshot!).games[0]).toEqual(loaded.games[0])
+    expect(a.restore(a.backup(loaded))).toEqual(loaded)
+  })
+  it('直接入力・素点を入れ替えて、参加者ID単位で再読込する',async()=>{
+    const a=await import('../src/core')
+    await a.load()
+    const s=fixture()
+    s.players.push({...s.players[0],id:'extra',name:'追加'})
+    s.players[4].isSelf=true
+    s.sessions[0].playerIds=[s.players[4].id,s.players[1].id,s.players[2].id,s.players[0].id]
+    const direct: Game={...s.games[1],mode:'direct',scores:[],ranks:[1,1,3,4],points:[41.2,30.1,-18.5,-48.5]}
+    s.games[1]=direct
+    await a.save(s)
+    const read=await a.load()
+    expect(read.games[1]).toMatchObject(direct)
+    expect(sessionPlayers(read,read.sessions[0])[0].isSelf).toBe(true)
+    expect(stats(read.games)[0]).toMatchObject({points:106.4,avgRaw:45200,rawGames:1,avgRank:1.25})
+    expect(resultsCsv(read)).toContain('"追加","","1",')
+    expect(statsCsv(read)).toContain('"追加","106.4","2"')
+    read.games[1]={...s.games[0],id:direct.id}
+    await a.save(read)
+    expect((await a.load()).games[1].points).toBeUndefined()
+  })
   it('再起動後も開催中の対局会と前日の結果を復元する',async()=>{
     const a=await import('../src/core')
     expect((await a.load()).players).toHaveLength(0)
@@ -126,6 +171,20 @@ describe('端末保存',()=>{
     await a.save(a.restore(saved))
     expect((await a.load()).games).toHaveLength(2)
   })
+})
+it('直接入力の順位・小数を検証し、手計算結果を保持する',()=>{
+  const g:Game={...fixture().games[0],mode:'direct',points:[0.1,0.2,-0.1,-0.1],scores:[],ranks:[1,2,2,4]}
+  expect(validRanks(g.ranks!)).toBe(true)
+  expect(validRanks([1,1,2,3])).toBe(false)
+  expect(validPoints(g.points!)).toBe(true)
+  expect(validPoints([1.11,2,3,4])).toBe(false)
+  expect(gameResults(g).map(r=>r.points)).toEqual(g.points)
+  expect(gameResults(g)[1].counts).toEqual([0,.5,.5,0])
+  const s=fixture()
+  s.games=[g]
+  expect(restore(backup(s)).games).toEqual([g])
+  s.sessions[0].playerIds=['bogus','bogus','bogus','bogus']
+  expect(()=>backup(s)).toThrow()
 })
 it('上家取りの同点トップは選択順位にウマとオカを付ける',()=>{
   const results=score([25000,25000,25000,25000],[2,0,3,1])

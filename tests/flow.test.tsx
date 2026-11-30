@@ -22,13 +22,15 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
     input.dispatchEvent(new Event('input',{bubbles:true}))
   }
-  await vi.waitFor(()=>expect(document.querySelectorAll('.member label input')).toHaveLength(4))
-  for(const [i,input] of Array.from(document.querySelectorAll<HTMLInputElement>('.member label input')).entries()){
-    fill(input,['東野','南田','西山','北村'][i])
-    await new Promise(resolve=>setTimeout(resolve,1))
-  }
+  await vi.waitFor(()=>expect(document.querySelector('.member input[placeholder]')).toBeTruthy())
+  fill(document.querySelector<HTMLInputElement>('.member input[placeholder]')!,'東野')
   await click('設定を完了')
   await click('新規対局会を開始')
+  for(const name of ['南田','西山','北村']){
+    const field=Array.from(document.querySelectorAll('label')).find(el=>el.textContent?.includes('新しいメンバーの名前'))!.querySelector('input')!
+    fill(field,name)
+    await click('メンバーを追加')
+  }
   await click('保存して開始')
   await click('＋　対局結果を登録')
   for(const [i,value] of ['1052','0','0'].entries()){
@@ -37,13 +39,27 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   }
   await vi.waitFor(()=>expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-52'))
   expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-52')
-  await click('同点の順位を確認')
-  expect((await load()).games).toHaveLength(0)
-  await click('西山')
-  await click('この順位で保存')
-  expect((await load()).games[0].rankOrder).toEqual([0,2,1,3])
+  await click('対局結果を登録')
+  expect((await load()).games[0].rankOrder).toBeUndefined()
+  await click('＋　対局結果を登録')
+  await click('ポイント直接入力')
+  for(const [i,value] of ['54.2','12.8','-18.5','-48.4'].entries()){
+    const rank=document.querySelectorAll<HTMLSelectElement>('select.rankPick')[i]
+    rank.value=String(i+1)
+    rank.dispatchEvent(new Event('change',{bubbles:true}))
+    await new Promise(resolve=>setTimeout(resolve,1))
+    fill(document.querySelector<HTMLInputElement>('#p'+i)!,value)
+    await new Promise(resolve=>setTimeout(resolve,1))
+  }
+  const confirmSave=vi.fn(()=>false)
+  vi.stubGlobal('confirm',confirmSave)
+  await click('対局結果を登録')
+  expect((await load()).games).toHaveLength(1)
+  confirmSave.mockReturnValue(true)
+  await click('対局結果を登録')
+  expect((await load()).games[1].points).toEqual([54.2,12.8,-18.5,-48.4])
   await click('結果共有')
-  expect(document.querySelector('.rp-sheet')?.textContent).toContain('全1半荘')
+  expect(document.querySelector('.rp-sheet')?.textContent).toContain('全2半荘')
   expect((await load()).games[0].scores).toEqual([105200,0,0,-5200])
   await click('戻る')
   await click('対局会を終了')
@@ -61,5 +77,4 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   vi.stubGlobal('confirm',()=>true)
   await click('成績を確認して終了')
   expect((await load()).sessions[0].chips).toEqual([-13,-2,15,0])
-})
-
+},20000)

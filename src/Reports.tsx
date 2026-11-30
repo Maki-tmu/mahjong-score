@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { toBlob } from 'html-to-image'
-import { score, stats, type Game, type Player, type Session } from './core'
+import { gameResults, stats, type Game, type Player, type Session } from './core'
 import './reports.css'
 
 type Results = { players: Player[]; games: Game[] }
 const placeColors = ['#c28a23', '#437db1', '#388164', '#b95056']
-const date = (s: string) => new Date(s).toLocaleDateString('ja-JP')
+const date = (s: string) => new Date(s).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'})
 const count = (n: number) => Number(n.toFixed(2)).toString()
 function pts(n: number) {
   const rounded = Number(n.toFixed(1))
@@ -26,19 +26,18 @@ function ChipCount({value}:{value:number}) {
 }
 export function FinalRanking({players,games,chips}:Results & {chips?:number[]|null}) {
   const totals=stats(games)
-  const rows=players.map((player,i)=>({
-    player,base:totals[i].points,chips:chips?.[i],total:totals[i].points+(chips?.[i]??0)*2
-  })).sort((a,b)=>b.total-a.total)
-  const started=games.length>0 || !!chips
-  return <section className="rp-card"><h2>総合結果</h2><p>合計は麻雀ポイントにチップ1枚につき2 ptを加算</p>
-    <table aria-label="総合結果" className="rp-table rp-final"><colgroup><col style={{width:'10%'}}/><col style={{width:'29%'}}/><col style={{width:'20%'}}/><col style={{width:'19%'}}/><col style={{width:'22%'}}/></colgroup>
-    <thead><tr>{['順位','名前','麻雀 pt','チップ','合計 pt'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
-    <tbody>{rows.map(row=><tr key={row.player.id}><td>{started?1+rows.findIndex(other=>Math.abs(other.total-row.total)<1e-8):'—'}</td><th scope="row"><Name player={row.player}/></th><td>{games.length?<Points value={row.base}/>:'—'}</td><td>{row.chips===undefined?'—':<ChipCount value={row.chips}/>}</td><td className="rp-big">{started?<Points value={row.total}/>:'—'}</td></tr>)}</tbody></table></section>
+  const rows=players.map((player,i)=>({player,points:totals[i].points,chips:chips?.[i]})).sort((a,b)=>b.points-a.points)
+  return <section className="rp-card"><h2>対局会の結果</h2>
+    <table aria-label="麻雀ポイントによる順位" className="rp-table rp-final"><colgroup><col style={{width:'13%'}}/><col style={{width:'35%'}}/><col style={{width:'30%'}}/><col style={{width:'22%'}}/></colgroup>
+    <thead><tr>{['順位','名前','麻雀 pt','チップ'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+    <tbody>{rows.map(row=><tr key={row.player.id} className={row.player.isSelf?'self-row':undefined}><td>{games.length?1+rows.findIndex(other=>other.points===row.points):'—'}</td><th scope="row"><Name player={row.player}/>{row.player.isSelf&&<small> 自分</small>}</th><td className="rp-big">{games.length?<Points value={row.points}/>:'—'}</td><td>{row.chips===undefined?'—':<ChipCount value={row.chips}/>}</td></tr>)}</tbody></table>
+    {chips&&<div className="bonus-summary"><h3>チップ込み総合（1枚＝2 pt）</h3>{[...rows].sort((a,b)=>(b.points+b.chips!*2)-(a.points+a.chips!*2)).map(r=><span key={r.player.id}>{r.player.name} <Points value={r.points+r.chips!*2}/></span>)}</div>}
+  </section>
 }
 function cumulative(games: Game[]) {
   const units = [0,0,0,0]
   return [{ n: 0, values: [0,0,0,0] }, ...games.map((g, i) => {
-    score(g.scores,g.rankOrder).forEach((s, j) => { units[j] += s.units })
+    gameResults(g).forEach((s, j) => { units[j] += s.units })
     return { n: i + 1, values: units.map(value => value / 60) }
   })]
 }
@@ -76,7 +75,7 @@ function Personal({ players, games, index, chips }: Results & {index:number; chi
   const s = stats(games)[index]
   const values = [
     ['累計ポイント', games.length ? pts(s.points) : '—'], ['平均順位', games.length ? s.avgRank.toFixed(2) : '—'],
-    ['平均素点', games.length ? Math.round(s.avgRaw).toLocaleString('ja-JP')+' 点' : '—'], ['平均獲得 pt', games.length ? pts(s.avgPoints) : '—'],
+    ['平均素点', s.rawGames ? Math.round(s.avgRaw).toLocaleString('ja-JP')+' 点' : '—'], ['平均獲得 pt', games.length ? pts(s.avgPoints) : '—'],
     ['トップ率', games.length ? s.rates[0].toFixed(1)+'%' : '—'], ['ラス率', games.length ? s.rates[3].toFixed(1)+'%' : '—'],
     ['対局数', games.length+' 半荘'], ['チップ増減', chips ? (chips[index]>0?'+':'')+chips[index]+' 枚' : '未記録'],
   ]
@@ -99,9 +98,9 @@ export function RoundTable({players,games,chips}:Results & {chips?:number[]|null
   return <section className="rp-card"><h2>半荘別ポイント表</h2>
     {!games.length && !chipPoints ? <Empty/> : <table aria-label="半荘別ポイント表" className="rp-table rp-rounds">
       <thead><tr><th scope="col">半荘</th>{players.map(p=><th scope="col" key={p.id}>{p.name}</th>)}</tr></thead>
-      <tbody>{games.map((g,i)=>pointRow('第'+(i+1)+'戦',score(g.scores,g.rankOrder).map(r=>r.points),g.id))}</tbody>
+      <tbody>{games.map((g,i)=>pointRow('第'+(i+1)+'戦',gameResults(g).map(r=>r.points),g.id))}</tbody>
       <tfoot>{chipPoints && <>{pointRow('半荘計',base,'base')}<tr><th scope="row">チップ</th>{chips!.map((n,i)=><td key={players[i].id}><ChipCount value={n}/></td>)}</tr></>}
-        {pointRow('合計',base.map((n,i)=>n+(chipPoints?.[i]??0)),'total')}</tfoot>
+        {pointRow(chips?'チップ込み計':'合計',base.map((n,i)=>n+(chipPoints?.[i]??0)),'total')}</tfoot>
     </table>}
   </section>
 }
@@ -109,10 +108,10 @@ export function History({players,games,onEdit,onDelete}:Results & {onEdit?:(g:Ga
   const running = cumulative(games)
   if (!games.length) return <Empty/>
   return <div className="rp-history">{games.map((g,i) => {
-    const rows = score(g.scores,g.rankOrder)
-    return <section className="rp-card" key={g.id}><header className="rp-history-title"><h3>第{i+1}半荘</h3><time>{new Date(g.playedAt).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></header>
+    const rows = gameResults(g)
+    return <section className="rp-card" key={g.id}><header className="rp-history-title"><h3>第{i+1}半荘　{g.mode==='direct'?'ポイント入力':'素点入力'}</h3><time>{new Date(g.playedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></header>
       <table className="rp-table"><thead><tr><th>名前</th><th>順位</th><th>素点</th><th>獲得 pt</th><th>累計 pt</th></tr></thead>
-      <tbody>{players.map((p,j) => <tr key={p.id}><th scope="row"><Name player={p}/></th><td>{count(rows[j].rank)}</td><td>{g.scores[j].toLocaleString('ja-JP')}</td>
+      <tbody>{players.map((p,j) => <tr key={p.id}><th scope="row"><Name player={p}/></th><td>{count(g.ranks?.[j] ?? rows[j].rank)}</td><td>{g.mode==='direct'?'—':g.scores[j].toLocaleString('ja-JP')}</td>
         <td><Points value={rows[j].points}/></td><td><Points value={running[i+1].values[j]}/></td></tr>)}</tbody></table>
       {(onEdit || onDelete) && <div className="rp-actions">{onEdit && <button onClick={()=>onEdit(g)}>編集</button>}{onDelete && <button onClick={()=>onDelete(g)}>削除</button>}</div>}</section>
   }).reverse()}</div>
