@@ -1,8 +1,8 @@
 import Dexie, {type Transaction} from 'dexie'
 
 export interface Player { id: string; name: string; color: string; createdAt: string; updatedAt?: string; isSelf?: boolean }
-export interface Session { id: string; name: string; startedAt: string; endedAt: string | null; chips: number[] | null; playerIds?: string[]; createdAt?: string; updatedAt?: string }
-export interface Game { id: string; sessionId: string; playedAt: string; scores: number[]; mode?: 'raw'|'direct'; points?: number[]; ranks?: number[]; rankOrder?: number[]; createdAt?: string; updatedAt?: string }
+export interface Session { uma?: 10|20; id: string; name: string; startedAt: string; endedAt: string | null; chips: number[] | null; playerIds?: string[]; createdAt?: string; updatedAt?: string }
+export interface Game { uma?: 10|20; id: string; sessionId: string; playedAt: string; scores: number[]; mode?: 'raw'|'direct'; points?: number[]; ranks?: number[]; rankOrder?: number[]; createdAt?: string; updatedAt?: string }
 export interface State { players: Player[]; sessions: Session[]; games: Game[] }
 export function sessionPlayers(state: State, session: Session): Player[] {
   return (session.playerIds ?? []).map(id => {
@@ -12,7 +12,7 @@ export function sessionPlayers(state: State, session: Session): Player[] {
   })
 }
 
-const umaByRank = [30, 10, -10, -30]
+
 const four = () => [0, 0, 0, 0]
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 const safeRaw = (value: number) => Number.isSafeInteger(value) && value % 100 === 0 && Math.abs(value) <= Number.MAX_SAFE_INTEGER / 4
@@ -38,7 +38,8 @@ export function formatPoints(n: number): string {
   return rounded === '-0.0' ? '0.0' : rounded
 }
 
-export function score(scores: number[], rankOrder?: number[]) {
+export function score(scores: number[], rankOrder?: number[], middle:10|20=10) {
+  const umaByRank=[30,middle,-middle,-30]
   return scores.map((raw,seat) => {
     const start = rankOrder ? rankOrder.indexOf(seat) : scores.filter(s => s > raw).length
     const tied = rankOrder ? 1 : scores.filter(s => s === raw).length
@@ -58,7 +59,7 @@ export function validPoints(points: number[]): boolean {
   return points.length === 4 && points.every(p => Number.isSafeInteger(p * 10) && Math.abs(p * 60) < Number.MAX_SAFE_INTEGER / 4)
 }
 export function gameResults(game: Game) {
-  if (game.mode !== 'direct') return score(game.scores, game.rankOrder)
+  if (game.mode !== 'direct') return score(game.scores, game.rankOrder, game.uma)
   return game.ranks!.map((rank, seat) => {
     const tied = game.ranks!.filter(other => other === rank).length
     const counts = four().map((_, i) => i >= rank - 1 && i < rank - 1 + tied ? 1 / tied : 0)
@@ -104,10 +105,13 @@ export function validate(value: unknown): asserts value is State {
   if (sessions.filter(s => s.endedAt === null).length > 1) fail('開催中の対局会は1件までです。')
   if (sessions.some(s => !named(s.name) || !dateOk(s.startedAt) || (s.endedAt !== null && !dateOk(s.endedAt)))) fail('対局会の名前と日時を確認してください。')
   if (sessions.some(s => s.chips === null ? s.endedAt !== null : !Array.isArray(s.chips) || s.chips.length !== 4 || !s.chips.every(Number.isSafeInteger) || total(s.chips) !== 0)) fail('4人のチップ増減を整数で入力し、合計を0枚にしてください。')
+  if (sessions.some(s=>s.uma!==undefined && s.uma!==10 && s.uma!==20)) fail('ウマの設定を確認してください。')
+  const rules=new Map(sessions.map(s=>[s.id,s.uma??10]))
   const sessionIds = new Set(sessions.map(s => s.id))
   const memberIds = new Set(players.map(p => p.id))
   if (sessions.some(s => !Array.isArray(s.playerIds) || s.playerIds.length !== 4 || new Set(s.playerIds).size !== 4 || s.playerIds.some((id: unknown) => !memberIds.has(id)))) fail('対局会には登録済みの異なる4人を選んでください。')
   for (const g of games) {
+    if ((g.uma??10)!==rules.get(g.sessionId)) fail('半荘と対局会のウマが一致しません。')
     if (!sessionIds.has(g.sessionId) || !dateOk(g.playedAt) || !Array.isArray(g.scores)) fail('各半荘の対局会・日時・入力内容を確認してください。')
     if (g.mode === 'direct') {
       if (g.scores.length || g.rankOrder !== undefined || !Array.isArray(g.ranks) || !validRanks(g.ranks) || !Array.isArray(g.points) || !validPoints(g.points)) fail('直接入力の順位とポイントを確認してください。同点の次は人数分だけ順位を繰り下げます。')

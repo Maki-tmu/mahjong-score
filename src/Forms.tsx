@@ -36,13 +36,14 @@ export function Members({players, onSave}: MemberProps) {
     </div>)}
     <button type="button" onClick={() => setRows([...rows, newPlayer(rows.length)])}>プレイヤーを追加</button>
     {duplicate && <p role="alert">同じ名前があります。区別できる名前を入力してください。</p>}
-    <details><summary>固定ルール</summary><p>四人半荘戦・25,000点持ち・30,000点返し。オカは20、ウマは +30 / +10 / −10 / −30。同点は該当順位のウマを均等に分け、トップが同点ならオカも分けます。</p></details>
+    <details><summary>固定ルール</summary><p>四人半荘戦・25,000点持ち・30,000点返し。オカは20。ウマは対局会ごとに10–30または20–30を選択します。同点は該当順位のウマを均等に分け、トップが同点ならオカも分けます。</p></details>
     <button className="primary" disabled={!valid}>{players.length ? '変更を保存' : '設定を完了'}</button>
   </form>
 }
 
-type SessionProps = {players: Player[], session?: Session, onSave: (name: string, date: string, ids: string[], players: Player[]) => void, back: () => void}
+type SessionProps = {players: Player[], session?: Session, onSave: (name: string, date: string, ids: string[], players: Player[], uma:10|20) => void, back: () => void}
 export function SessionForm({players, session, onSave, back}: SessionProps) {
+  const [uma,setUma]=useState<10|20>(session?.uma??10)
   const [date, setDate] = useState(localDate(session ? new Date(session.startedAt) : new Date()))
   const [name, setName] = useState(session?.name ?? '')
   const [people, setPeople] = useState(players)
@@ -70,11 +71,12 @@ export function SessionForm({players, session, onSave, back}: SessionProps) {
   }
   return <form onSubmit={e => {
     e.preventDefault()
-    if (valid) onSave(name.trim() || date.slice(0, 10), new Date(date + '+09:00').toISOString(), selected, people)
+    if (valid) onSave(name.trim() || date.slice(0, 10), new Date(date + '+09:00').toISOString(), selected, people, uma)
   }}>
     <h2>{session ? '対局会を編集' : '対局会を始める'}</h2>
     <label>開催日時（日本時間）<input required type="datetime-local" value={date} onChange={e => setDate(e.target.value)}/></label>
     <label>対局会の名前<input placeholder={date.slice(0, 10)} value={name} onChange={e => setName(e.target.value)}/></label>
+    <label>ウマ（オカは20 pt）<select disabled={!!session} value={uma} onChange={e=>setUma(e.target.value==='20'?20:10)}><option value="10">10–30（+30 / +10 / −10 / −30）</option><option value="20">20–30（+30 / +20 / −20 / −30）</option></select></label>
     <h3>参加メンバー（{selected.length}/4人）</h3>
     <p aria-live="polite">{selected.map(id => people.find(p => p.id === id)?.name).join('・') || 'メンバーを選んでください。'}</p>
     {!session && <>
@@ -91,12 +93,12 @@ export function SessionForm({players, session, onSave, back}: SessionProps) {
   </form>
 }
 
-type EntryProps = {players: Player[], games: Game[], game?: Game, onSave: (scores: number[], rankOrder?: number[], points?: number[], ranks?: number[]) => void, back: () => void}
+type EntryProps = {uma:10|20; players: Player[], games: Game[], game?: Game, onSave: (scores: number[], rankOrder?: number[], points?: number[], ranks?: number[]) => void, back: () => void}
 const changeSign = (value: string) => value.startsWith('-') ? value.slice(1) : '-' + value.replace(/^\+/, '')
-export function Entry({players, games, game, onSave, back}: EntryProps) {
+export function Entry({uma,players, games, game, onSave, back}: EntryProps) {
   const [mode, setMode] = useState<'raw'|'direct'>(game?.mode ?? 'raw')
   const [inputs, setInputs] = useState<string[]>(() => game && game.mode !== 'direct' ? game.scores.map(n => String(n / 100)) : blankInputs())
-  const [points, setPoints] = useState<string[]>(() => game?.points?.map(String) ?? blankInputs())
+  const [pointInputs, setPoints] = useState<string[]>(() => game?.points?.map(String) ?? blankInputs())
   const [ranks, setRanks] = useState<string[]>(() => game?.ranks?.map(String) ?? blankInputs())
   const [autoSeat, setAutoSeat] = useState<number|null>(null)
   const remainder = remainingScore(inputs)
@@ -113,9 +115,15 @@ export function Entry({players, games, game, onSave, back}: EntryProps) {
   const total = raw.reduce((a, b) => a + b, 0)
   const rawValid = parsed.every(v => v !== null) && validScores(raw)
   const legacyOrder = game?.rankOrder && raw.every((n, i) => n === game.scores[i]) ? game.rankOrder : undefined
-  const results = rawValid ? score(raw, legacyOrder) : null
+  const results = rawValid ? score(raw, legacyOrder, uma) : null
   const gameIndex = game ? games.findIndex(g => g.id === game.id) : games.length
   const previous = stats(games.slice(0, gameIndex))
+  const [pointSeat,setPointSeat]=useState<number|null>(null)
+  const isPoint=(v:string)=>/^[+-]?(?:\d+(?:\.\d?)?|\.\d)$/.test(v) && Number.isSafeInteger(Math.round(Number(v)*10)*6)
+  const others=pointInputs.filter((_,i)=>i!==pointSeat)
+  const autoPoint=pointSeat!==null && others.every(isPoint)
+    ? -others.reduce((sum,v)=>sum+Math.round(Number(v)*10),0)/10 : null
+  const points=pointInputs.map((v,i)=>i===pointSeat && autoPoint!==null ? String(autoPoint) : v)
   const tenths = points.map(v => Math.round(Number(v) * 10))
   const directTotal = tenths.reduce((a, b) => a + b, 0) / 10
   const validPoints = points.every((v, i) => /^[+-]?(?:\d+(?:\.\d?)?|\.\d)$/.test(v) && Number.isSafeInteger(tenths[i] * 6))
@@ -123,7 +131,12 @@ export function Entry({players, games, game, onSave, back}: EntryProps) {
   const direct = mode === 'direct'
   const valid = direct ? validPoints && validRanks : rawValid
   function changePoints(i: number, value: string) {
-    if (/^[+-]?\d*(?:\.\d?)?$/.test(value)) setPoints(points.map((p, j) => j === i ? value : p))
+    if (!/^[+-]?\d*(?:\.\d?)?$/.test(value)) return
+    const manual=i===pointSeat
+    const next=(manual?points:pointInputs).map((p,j)=>j===i?value:p)
+    setPoints(next)
+    if(manual)setPointSeat(null)
+    else if(pointSeat===null && value && next.includes('') && next.filter(isPoint).length===3)setPointSeat(next.indexOf(''))
   }
   return <form onSubmit={event => {
     event.preventDefault()
@@ -136,7 +149,7 @@ export function Entry({players, games, game, onSave, back}: EntryProps) {
       <button type="button" aria-pressed={!direct} onClick={() => setMode('raw')}>素点入力</button>
       <button type="button" aria-pressed={direct} onClick={() => setMode('direct')}>ポイント直接入力</button>
     </div>
-    <p>{direct ? '各人の順位と計算済みのポイントを入力します。同点は同じ順位を選びます。例：1位・1位・3位・4位。' : '下2桁の「00」を省略します。45,200点なら「452」です。3人分を入力すると、残り1人を自動計算します。'}</p>
+    <p>{direct ? '各人の順位と計算済みのポイントを入力します。3人分を入力すると残りは合計0 ptになるよう自動計算します。同点は同じ順位を選びます。例：1位・1位・3位・4位。' : '下2桁の「00」を省略します。45,200点なら「452」です。3人分を入力すると、残り1人を自動計算します。'}</p>
     {players.map((p, i) => <div className="scoreRow" key={p.id}>
       <label htmlFor={'p' + i}><i style={{background: p.color}}/>{p.name}</label>
       <div className="number">
@@ -153,6 +166,7 @@ export function Entry({players, games, game, onSave, back}: EntryProps) {
     </div>)}
     {!direct && autoSeat !== null && remainder !== null && <p>{players[autoSeat].name}の素点を自動計算しました。</p>}
     {!direct && <div className="total"><strong>合計 {total.toLocaleString()} 点</strong><span>{total === 100000 ? '合計一致' : Math.abs(100000 - total).toLocaleString() + '点' + (total < 100000 ? '不足' : '超過')}</span></div>}
+    {direct && pointSeat!==null && autoPoint!==null && <p>{players[pointSeat].name}のポイントを自動計算しました。</p>}
     {direct && validPoints && <p aria-live="polite">合計 {formatPoints(directTotal)} pt{directTotal !== 0 && '（合計が0 ptと異なります。確認後に保存できます。）'}</p>}
     <button className="primary" disabled={!valid}>{game ? '対局結果を更新' : '対局結果を登録'}</button>
     <button type="button" onClick={back}>キャンセル</button>

@@ -192,3 +192,7 @@ it('上家取りの同点トップは選択順位にウマとオカを付ける'
   expect(results.map(r=>r.points)).toEqual([5,-35,45,-15])
   expect(results[2].counts).toEqual([1,0,0,0])
 })
+it('20–30は2位と3位のウマを変更し、同点は均等配分する',()=>{
+  expect(score([40000,30000,20000,10000],undefined,20).map(r=>r.points)).toEqual([60,20,-30,-50])
+  expect(score([35000,35000,20000,10000],undefined,20)[0].points).toBe(40)
+})

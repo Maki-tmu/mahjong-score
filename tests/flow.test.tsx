@@ -45,6 +45,7 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   await click('ポイント直接入力')
   for(const [i,value] of ['54.2','12.8','-18.5','-48.4'].entries()){
     const rank=document.querySelectorAll<HTMLSelectElement>('select.rankPick')[i]
+    if(i===3) expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-48.5')
     rank.value=String(i+1)
     rank.dispatchEvent(new Event('change',{bubbles:true}))
     await new Promise(resolve=>setTimeout(resolve,1))

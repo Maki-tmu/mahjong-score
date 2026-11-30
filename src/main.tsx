@@ -40,21 +40,21 @@ function App(){
  const delGame=(g:Game)=>{if(confirm('この半荘を削除しますか？ 以降の成績も再計算します。'))void commit({...state,games:games.filter(x=>x.id!==g.id)},()=>notice('半荘を削除しました。'))}
  const missing=<section><h2>対局会がありません</h2><button onClick={()=>navigate('新規')}>新規対局会を開始</button></section>
  const nav=(p:string)=>{if(p==='ホーム'||p==='対局会')select(active?.id??'');navigate(p)}
- const sessionSummary=session&&<section className="sessionTitle"><span className="status">{session.endedAt?'終了済み':'開催中'}</span><h2>{session.name}</h2><p>{new Date(session.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}　·　{rounds.length} 半荘</p><p>{players.map(p=>p.name).join('・')}</p></section>
+ const sessionSummary=session&&<section className="sessionTitle"><span className="status">{session.endedAt?'終了済み':'開催中'}</span><h2>{session.name}</h2><p>{new Date(session.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}　·　{rounds.length} 半荘　·　ウマ {session.uma??10}–30</p><p>{players.map(p=>p.name).join('・')}</p></section>
  const share=page==='共有'&&session
  return <><header><span className="tile" aria-hidden="true">東</span><strong>麻雀成績帳</strong></header><main>
  {msg&&<p className="message" role="alert">{msg}</p>}
  <fieldset disabled={busy}>
  {!self?<Members players={roster} onSave={p=>void commit({...state,players:p},()=>navigate('ホーム'))}/>:
  share?<Share players={players} games={rounds} session={session} onBack={()=>navigate('詳細')}/>:
- page==='新規'||page==='会編集'?<SessionForm players={roster} session={page==='会編集'?session:undefined} back={()=>navigate('ホーム')} onSave={(name,startedAt,playerIds,updatedPlayers)=>{
+ page==='新規'||page==='会編集'?<SessionForm players={roster} session={page==='会編集'?session:undefined} back={()=>navigate('ホーム')} onSave={(name,startedAt,playerIds,updatedPlayers,uma)=>{
  if(page==='会編集'&&session){void commit(changeSession({...session,name,startedAt}),()=>openSession(session));return}
  if(active){notice('開催中の対局会を終了してから開始してください。');return}
- const s:Session={id:crypto.randomUUID(),name,startedAt,playerIds,endedAt:null,chips:null}
+ const s:Session={id:crypto.randomUUID(),name,startedAt,playerIds,uma,endedAt:null,chips:null}
  void commit({...state,players:updatedPlayers,sessions:[...sessions,s]},()=>openSession(s))}}/>:
- page==='入力'&&session?<Entry players={players} games={rounds} game={rounds.find(g=>g.id===gameId)} back={()=>navigate(gameId?'履歴':'ホーム')} onSave={(scores,rankOrder,points,ranks)=>{
+ page==='入力'&&session?<Entry uma={session.uma??10} players={players} games={rounds} game={rounds.find(g=>g.id===gameId)} back={()=>navigate(gameId?'履歴':'ホーム')} onSave={(scores,rankOrder,points,ranks)=>{
  if(gameId&&!rounds.some(g=>g.id===gameId)){notice('編集する半荘が見つかりません。履歴を開き直してください。');return}
- const result:Pick<Game,'mode'|'scores'|'rankOrder'|'points'|'ranks'>={mode:points?'direct':'raw',scores,rankOrder,points,ranks}
+ const result:Pick<Game,'uma'|'mode'|'scores'|'rankOrder'|'points'|'ranks'>={uma:session.uma??10,mode:points?'direct':'raw',scores,rankOrder,points,ranks}
  const next=gameId?games.map(g=>g.id===gameId?{...g,...result}:g):[...games,{id:crypto.randomUUID(),sessionId:session.id,playedAt:new Date().toISOString(),...result}]
  void commit({...state,games:next},()=>openSession(session))}}/>:
  page==='終了'&&session?<>{sessionSummary}<FinalRanking players={players} games={rounds} chips={session.chips}/><Chips session={session} players={players} onSave={chips=>void commit(changeSession({...session,chips,endedAt:session.endedAt??new Date().toISOString()}),()=>navigate('詳細'))} back={()=>navigate('詳細')}/><button onClick={()=>navigate('共有')}>結果共有</button></>:
