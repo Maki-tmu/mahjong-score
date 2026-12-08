@@ -12,28 +12,36 @@ export type RuleSet = {
 export type Preset = { id: string; name: string; rules: RuleSet }
 export type Bankruptcy = { payer: number; receivers: number[]; method: 'ron' | 'tsumo' | 'draw' }
 
-export const seats = [0, 1, 2, 3]
-export function defaultRules(middle: 10|20 = 10): RuleSet {
-  return {start:25000, returnScore:30000, uma:[30,middle,-middle,-30], oka:20,
+export type TableSize = 3 | 4
+export const tableSizes = [4, 3] as const
+export const tableLabel = (size: TableSize) => size === 3 ? '三麻' : '四麻'
+export const seatIndices = (size: number) => Array.from({length:size}, (_, i) => i)
+export const seats = seatIndices(4)
+export function defaultRules(middle: 10|20 = 10, size: TableSize = 4): RuleSet {
+  const start = size === 3 ? 35000 : 25000
+  const returnScore = size === 3 ? 40000 : 30000
+  const uma = size === 3 ? [0,0,0] : [30,middle,-middle,-30]
+  return {start, returnScore, uma, oka:(returnScore-start)*size/1000,
     belowZero:'actual', bankruptcy:false, bankruptcyPoints:30, calculation:'decimal', chipPoints:2}
 }
 export const builtInPresets: Preset[] = [
+  {id:'three-player',name:'三麻・初期設定',rules:defaultRules(10,3)},
   {id:'10-30',name:'10–30',rules:defaultRules()},
   {id:'20-30',name:'20–30',rules:defaultRules(20)},
 ]
-export const validOrder = (value: unknown): value is number[] =>
-  Array.isArray(value) && value.length === 4 && seats.every(i => value.includes(i))
+export const validOrder = (value: unknown, size = 4): value is number[] =>
+  Array.isArray(value) && value.length === size && seatIndices(size).every(i => value.includes(i))
 const boundedInt = (n: unknown, min: number, max: number) =>
   typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max
 const validTenths = (n: unknown, min: number) =>
   typeof n === 'number' && boundedInt(n * 10, min * 10, 10000000)
 
-export function validRuleSet(value: unknown): value is RuleSet {
+export function validRuleSet(value: unknown, size?: TableSize): value is RuleSet {
   if (!value || typeof value !== 'object') return false
   const r = value as RuleSet
   return boundedInt(r.start, 100, 1000000) && r.start % 100 === 0 &&
     boundedInt(r.returnScore, 0, 1000000) && r.returnScore % 100 === 0 &&
-    Array.isArray(r.uma) && r.uma.length === 4 && r.uma.every(n => validTenths(n, -1000000)) &&
+    Array.isArray(r.uma) && (size === undefined ? r.uma.length === 3 || r.uma.length === 4 : r.uma.length === size) && r.uma.every(n => validTenths(n, -1000000)) &&
     validTenths(r.oka, -1000000) && (r.belowZero === 'actual' || r.belowZero === 'zero') &&
     typeof r.bankruptcy === 'boolean' && validTenths(r.bankruptcyPoints, 0) &&
     (r.calculation === 'decimal' || r.calculation === 'integer') &&
@@ -53,15 +61,17 @@ export function roundRaw(value: number): number {
 const sum = (values: number[]) => values.reduce((a,b) => a+b,0)
 
 export function validBankruptcy(event: Bankruptcy, rules: RuleSet, scores: number[] | null) {
+  const seats = seatIndices(rules.uma.length)
   return rules.bankruptcy && event && typeof event === 'object' && seats.includes(event.payer) &&
     (!scores || scores[event.payer] < 0) && Array.isArray(event.receivers) &&
-    event.receivers.length >= 1 && event.receivers.length <= (event.method === 'tsumo' ? 1 : 3) &&
+    event.receivers.length >= 1 && event.receivers.length <= (event.method === 'tsumo' ? 1 : seats.length - 1) &&
     (event.method === 'ron' || event.method === 'tsumo' || event.method === 'draw') &&
     new Set(event.receivers).size === event.receivers.length &&
     event.receivers.every(i => seats.includes(i) && i !== event.payer)
 }
 
 export function calculateRound(values: number[], direct: boolean, rules: RuleSet, seatOrder: number[], dealer: number, event?: Bankruptcy) {
+  const seats = seatIndices(values.length)
   const order = orderedRanks(values, seatOrder, dealer)
   // Units of 1/60 pt preserve tenths and equal splits among two or three recipients.
   const bonus = seats.map(i => !event ? 0 : i === event.payer ? -Math.round(rules.bankruptcyPoints * 10) * 6 :

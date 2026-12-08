@@ -1,11 +1,13 @@
 import Dexie, {type Transaction} from 'dexie'
-import {calculateRound, validBankruptcy, validOrder, validRuleSet, type Bankruptcy, type Preset, type RuleSet} from './rules'
+import {calculateRound, validBankruptcy, validOrder, validRuleSet, type Bankruptcy, type Preset, type RuleSet, type TableSize, tableLabel} from './rules'
 
 export interface Player { id: string; name: string; color: string; createdAt: string; updatedAt?: string; isSelf?: boolean }
 export interface Session { rules?: RuleSet; uma?: 10|20; id: string; name: string; startedAt: string; endedAt: string | null; chips: number[] | null; playerIds?: string[]; createdAt?: string; updatedAt?: string }
 export interface RoundSettings { rules: RuleSet; seatOrder: number[]; dealer: number; displayOrder: number[]; bankruptcy?: Bankruptcy }
 export interface Game { roundSettings?: RoundSettings; uma?: 10|20; id: string; sessionId: string; playedAt: string; scores: number[]; mode?: 'raw'|'direct'; points?: number[]; ranks?: number[]; rankOrder?: number[]; createdAt?: string; updatedAt?: string }
 export interface State { presets?: Preset[]; players: Player[]; sessions: Session[]; games: Game[] }
+export const sessionSize = (session: Session): TableSize => session.playerIds?.length === 3 ? 3 : 4
+
 export function sessionPlayers(state: State, session: Session): Player[] {
   return (session.playerIds ?? []).map(id => {
     const player = state.players.find(p => p.id === id)
@@ -25,14 +27,14 @@ export function parseScore(value: string): number | null {
   const raw = Number(normalized) * 100
   return safeRaw(raw) ? raw : null
 }
-export function validScores(values: number[], start = 25000): boolean {
-  return values.length === 4 && values.every(safeRaw) && total(values) === start * 4
+export function validScores(values: number[], start = 25000, size = 4): boolean {
+  return values.length === size && values.every(safeRaw) && total(values) === start * size
 }
-export function remainingScore(inputs: string[], start = 25000): number | null {
-  if (inputs.length !== 4 || inputs.filter(value => value === '').length !== 1) return null
+export function remainingScore(inputs: string[], start = 25000, size = 4): number | null {
+  if (inputs.length !== size || inputs.filter(value => value === '').length !== 1) return null
   const other = inputs.filter(value => value !== '').map(parseScore)
   if (other.some(value => value === null)) return null
-  const remainder = start * 4 - total(other as number[])
+  const remainder = start * size - total(other as number[])
   return safeRaw(remainder) ? remainder : null
 }
 export function formatPoints(n: number): string {
@@ -54,11 +56,11 @@ export function score(scores: number[], rankOrder?: number[], middle:10|20=10) {
   })
 }
 
-export function validRanks(ranks: number[]): boolean {
-  return ranks.length === 4 && ranks.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= 4 && ranks.filter(other => other < rank).length + 1 === rank)
+export function validRanks(ranks: number[], size = 4): boolean {
+  return ranks.length === size && ranks.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= size && ranks.filter(other => other < rank).length + 1 === rank)
 }
-export function validPoints(points: number[]): boolean {
-  return points.length === 4 && points.every(p => Number.isSafeInteger(p * 10) && Math.abs(p * 60) < Number.MAX_SAFE_INTEGER / 4)
+export function validPoints(points: number[], size = 4): boolean {
+  return points.length === size && points.every(p => Number.isSafeInteger(p * 10) && Math.abs(p * 60) < Number.MAX_SAFE_INTEGER / 4)
 }
 export function gameResults(game: Game) {
   const config = game.roundSettings
@@ -75,8 +77,8 @@ export function gameResults(game: Game) {
   })
 }
 
-export function stats(games: Game[]) {
-  const sums = four().map(() => ({units: 0, ranks: 0, raw: 0, counts12: four()}))
+export function stats(games: Game[], size = games[0]?.roundSettings?.rules.uma.length ?? 4) {
+  const sums = Array.from({length:size}, () => ({units: 0, ranks: 0, raw: 0, counts12: Array<number>(size).fill(0)}))
   let rawGames = 0
   for (const game of games) {
     if (game.mode !== 'direct') rawGames++
@@ -111,46 +113,49 @@ export function validate(value: unknown): asserts value is State {
   if (new Set(players.map(p => p.name.trim())).size !== players.length) fail('プレイヤーには別々の名前を入力してください。')
   if (sessions.filter(s => s.endedAt === null).length > 1) fail('開催中の対局会は1件までです。')
   if (sessions.some(s => !named(s.name) || !dateOk(s.startedAt) || (s.endedAt !== null && !dateOk(s.endedAt)))) fail('対局会の名前と日時を確認してください。')
-  if (sessions.some(s => s.chips === null ? s.endedAt !== null : !Array.isArray(s.chips) || s.chips.length !== 4 || !s.chips.every(Number.isSafeInteger) || total(s.chips) !== 0)) fail('4人のチップ増減を整数で入力し、合計を0枚にしてください。')
+  if (sessions.some(s => s.chips === null ? s.endedAt !== null : !Array.isArray(s.chips) || s.chips.length !== sessionSize(s) || !s.chips.every(Number.isSafeInteger) || total(s.chips) !== 0)) fail('参加者全員のチップ増減を整数で入力し、合計を0枚にしてください。')
   if (sessions.some(s=>s.uma!==undefined && s.uma!==10 && s.uma!==20)) fail('ウマの設定を確認してください。')
   const rules=new Map(sessions.map(s=>[s.id,s.uma??10]))
-  const sessionIds = new Set(sessions.map(s => s.id))
+  const sizes = new Map(sessions.map(s => [s.id, sessionSize(s)]))
   const memberIds = new Set(players.map(p => p.id))
-  if (sessions.some(s => !Array.isArray(s.playerIds) || s.playerIds.length !== 4 || new Set(s.playerIds).size !== 4 || s.playerIds.some((id: unknown) => !memberIds.has(id)))) fail('対局会には登録済みの異なる4人を選んでください。')
+  if (sessions.some(s => !Array.isArray(s.playerIds) || s.playerIds.length !== sessionSize(s) || new Set(s.playerIds).size !== sessionSize(s) || s.playerIds.some((id: unknown) => !memberIds.has(id)))) fail('対局会の人数に合わせ、登録済みの異なる参加者を選んでください。')
   if (presets !== undefined && (!Array.isArray(presets) || !idsOk(presets) ||
     presets.some(p => !named(p.name) || !validRuleSet(p.rules)))) fail('ルールプリセットを確認してください。')
-  if (sessions.some(s => s.rules !== undefined && !validRuleSet(s.rules))) fail('対局会のルールを確認してください。')
+  if (sessions.some(s => s.rules !== undefined && !validRuleSet(s.rules, sessionSize(s)))) fail('対局会のルールを確認してください。')
   for (const g of games) {
+    const size = sizes.get(g.sessionId)
+    if (!size) throw new Error('半荘の対局会が見つかりません。')
     const round = g.roundSettings
-    if (round !== undefined && (!object(round) || !validRuleSet(round.rules) ||
-      !validOrder(round.seatOrder) || !validOrder(round.displayOrder) ||
+    if (size === 3 && !round) fail('三麻の半荘には保存時のルールが必要です。')
+    if (round !== undefined && (!object(round) || !validRuleSet(round.rules, size) ||
+      !validOrder(round.seatOrder, size) || !validOrder(round.displayOrder, size) ||
       typeof round.dealer !== 'number' || !round.seatOrder.includes(round.dealer))) fail('半荘のルール・座席・起家を確認してください。')
     if (!g.roundSettings && (g.uma??10)!==rules.get(g.sessionId)) fail('半荘と対局会のウマが一致しません。')
-    if (!sessionIds.has(g.sessionId) || !dateOk(g.playedAt) || !Array.isArray(g.scores)) fail('各半荘の対局会・日時・入力内容を確認してください。')
+    if (!dateOk(g.playedAt) || !Array.isArray(g.scores)) fail('各半荘の対局会・日時・入力内容を確認してください。')
     if (g.mode === 'direct') {
-      if (g.scores.length || g.rankOrder !== undefined || !Array.isArray(g.ranks) || !validRanks(g.ranks) || !Array.isArray(g.points) || !validPoints(g.points)) fail('直接入力の順位とポイントを確認してください。同点の次は人数分だけ順位を繰り下げます。')
-      if (round && Math.round(total(g.points.map((p: number) => Math.round(p*10)))) !== 0) fail('4人のポイント合計を0にしてください。')
+      if (g.scores.length || g.rankOrder !== undefined || !Array.isArray(g.ranks) || !validRanks(g.ranks, size) || !Array.isArray(g.points) || !validPoints(g.points, size)) fail('直接入力の順位とポイントを確認してください。同点の次は人数分だけ順位を繰り下げます。')
+      if (round && Math.round(total(g.points.map((p: number) => Math.round(p*10)))) !== 0) fail('参加者全員のポイント合計を0にしてください。')
       if (round?.bankruptcy !== undefined && !validBankruptcy(round.bankruptcy, round.rules, null)) fail('飛び賞の受取人を確認してください。')
       continue
     }
-    if ((g.mode !== undefined && g.mode !== 'raw') || g.points !== undefined || g.ranks !== undefined || !validScores(g.scores, round?.rules.start)) fail('素点の合計を開始時持ち点4人分と一致させてください。')
+    if ((g.mode !== undefined && g.mode !== 'raw') || g.points !== undefined || g.ranks !== undefined || !validScores(g.scores, round?.rules.start, size)) fail('素点の合計を開始時持ち点の人数分と一致させてください。')
     if (round?.bankruptcy !== undefined && !validBankruptcy(round.bankruptcy, round.rules, g.scores)) fail('飛び賞の支払人と受取人を確認してください。')
     const order = g.rankOrder
     if (order === undefined) continue
-    if (!Array.isArray(order) || order.length !== 4 || new Set(order).size !== 4 ||
-      order.some((seat,i) => !Number.isInteger(seat) || seat < 0 || seat > 3 ||
+    if (!Array.isArray(order) || order.length !== size || new Set(order).size !== size ||
+      order.some((seat,i) => !Number.isInteger(seat) || seat < 0 || seat >= size ||
         (i > 0 && g.scores[seat] > g.scores[order[i-1]]))) fail('保存された順位と素点を確認してください。')
   }
 }
 
 export function backup(state: State): string {
   validate(state)
-  return JSON.stringify({schemaVersion: 3, backedUpAt: new Date().toISOString(), settings: {initialized: !!state.players.length}, ...state}, null, 2)
+  return JSON.stringify({schemaVersion: 4, backedUpAt: new Date().toISOString(), settings: {initialized: !!state.players.length}, ...state}, null, 2)
 }
 export function restore(text: string): State {
   let parsed: unknown
   try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')) } catch { throw new Error('JSONファイルを読み取れません。保存したバックアップを選んでください。') }
-  if (!object(parsed) || (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2 && parsed.schemaVersion !== 3) || !dateOk(parsed.backedUpAt) || !object(parsed.settings) || !Array.isArray(parsed.players) || parsed.settings.initialized !== !!parsed.players.length) throw new Error('対応する麻雀成績バックアップ（バージョン1〜3）を選んでください。')
+  if (!object(parsed) || (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2 && parsed.schemaVersion !== 3 && parsed.schemaVersion !== 4) || !dateOk(parsed.backedUpAt) || !object(parsed.settings) || !Array.isArray(parsed.players) || parsed.settings.initialized !== !!parsed.players.length) throw new Error('対応する麻雀成績バックアップ（バージョン1〜4）を選んでください。')
   if (parsed.schemaVersion === 1) {
     if (parsed.players.length !== 0 && parsed.players.length !== 4 || !idsOk(parsed.players) || !Array.isArray(parsed.sessions) || !Array.isArray(parsed.games) || !idsOk(parsed.sessions) || !idsOk(parsed.games)) throw new Error('以前の形式のプレイヤーと対局会の記録を確認してください。')
     const ids = parsed.players.map(p => p.id)
@@ -276,7 +281,7 @@ export async function save(state: State): Promise<void> {
       await table.bulkDelete([...existing.values()].map(key))
       await table.bulkPut(changed)
     }
-    await db.table('settings').put({id:'app', revision:next, schemaVersion:3, presets:state.presets, initialized: !!players.length, updatedAt:now})
+    await db.table('settings').put({id:'app', revision:next, schemaVersion:4, presets:state.presets, initialized: !!players.length, updatedAt:now})
     if (!players.length) await db.table('settings').delete('migration-v1')
   })
   revision = next
@@ -291,24 +296,26 @@ function csv(rows: (number | string)[][]) {
   return '\uFEFF' + rows.map(r => r.map(escape).join(',')).join('\r\n') + '\r\n'
 }
 export function resultsCsv(state: State, sessionId?: string): string {
-  const rows: (string|number)[][] = [['対局会','開催日時','半荘','登録日時','名前','素点','順位','獲得ポイント','対局会累計ポイント','入力方式','プレイヤーID','自分']]
+  const rows: (string|number)[][] = [['対局会','開催日時','半荘','登録日時','名前','素点','順位','獲得ポイント','対局会累計ポイント','入力方式','プレイヤーID','自分','対局形式']]
   for (const s of state.sessions.filter(s => !sessionId || s.id === sessionId)) {
     const units = four()
     const members = sessionPlayers(state,s)
     state.games.filter(g => g.sessionId === s.id).forEach((g, index) => {
       gameResults(g).forEach((r, i) => {
         units[i] += r.units
-        rows.push([s.name,s.startedAt,index+1,g.playedAt,members[i].name,g.scores[i] ?? '',g.roundSettings ? r.rank : g.ranks?.[i] ?? r.rank,r.points,units[i]/60,g.mode==='direct'?'ポイント直接':'素点',members[i].id,members[i].isSelf?'自分':''])
+        rows.push([s.name,s.startedAt,index+1,g.playedAt,members[i].name,g.scores[i] ?? '',g.roundSettings ? r.rank : g.ranks?.[i] ?? r.rank,r.points,units[i]/60,g.mode==='direct'?'ポイント直接':'素点',members[i].id,members[i].isSelf?'自分':'',tableLabel(sessionSize(s))])
       })
     })
   }
   return csv(rows)
 }
-export function statsCsv(state: State): string {
-  const rows: (string|number)[][] = [['名前','累計ポイント','対局数','平均順位','平均素点','平均ポイント','1位回数','2位回数','3位回数','4位回数','トップ率(%)','2位率(%)','3位率(%)','ラス率(%)','チップ増減']]
-  const totals = new Map(state.players.map(p=>[p.id,{units:0, ranks:0, games:0, raw:0, rawGames:0, counts12:four(), chips:0, chipDays:0}]))
-  const rosters = new Map(state.sessions.map(s=>[s.id,s.playerIds!]))
+export function statsCsv(state: State, size: TableSize = 4): string {
+  const rows: (string|number)[][] = [['名前','累計ポイント','対局数','平均順位','平均素点','平均ポイント',...Array.from({length:size},(_,i)=>(i+1)+'位回数'),...Array.from({length:size},(_,i)=>i===0?'トップ率(%)':i===size-1?'ラス率(%)':(i+1)+'位率(%)'),'チップ増減']]
+  const totals = new Map(state.players.map(p=>[p.id,{units:0, ranks:0, games:0, raw:0, rawGames:0, counts12:Array<number>(size).fill(0), chips:0, chipDays:0}]))
+  const sessions = state.sessions.filter(s=>sessionSize(s)===size)
+  const rosters = new Map(sessions.map(s=>[s.id,s.playerIds!]))
   for (const g of state.games) {
+    if (!rosters.has(g.sessionId)) continue
     gameResults(g).forEach((r,i)=>{
       const a = totals.get(rosters.get(g.sessionId)![i])!
       a.units += r.units
@@ -321,7 +328,7 @@ export function statsCsv(state: State): string {
       r.counts.forEach((n,j)=>{ a.counts12[j] += n * 12 })
     })
   }
-  for (const session of state.sessions) {
+  for (const session of sessions) {
     session.chips?.forEach((chip,i)=>{
       const a = totals.get(session.playerIds![i])!
       a.chips += chip
