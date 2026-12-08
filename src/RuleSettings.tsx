@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {builtInPresets, defaultRules, validRuleSet, type Preset, type RuleSet} from './rules'
+import {builtInPresets, defaultRules, validRuleSet, tableLabel, tableSizes, type Preset, type RuleSet, type TableSize} from './rules'
 
 export function RuleFields({rules,onChange}: {rules:RuleSet; onChange:(r:RuleSet)=>void}) {
   return <div className="rule-fields">
@@ -25,10 +25,11 @@ export function RuleFields({rules,onChange}: {rules:RuleSet; onChange:(r:RuleSet
 }
 
 export function PresetSettings({presets,onSave}: {presets:Preset[]; onSave:(p:Preset[])=>void}) {
+  const [size,setSize] = useState<TableSize>(4)
   const [id,setId] = useState('')
   const [name,setName] = useState('')
   const [rules,setRules] = useState(defaultRules)
-  const options = [...builtInPresets,...presets]
+  const options = [...builtInPresets,...presets].filter(p=>p.rules.uma.length===size)
   return <form onSubmit={e=>{
     e.preventDefault()
     if (!name.trim() || !validRuleSet(rules)) return
@@ -38,14 +39,22 @@ export function PresetSettings({presets,onSave}: {presets:Preset[]; onSave:(p:Pr
     onSave(previous?presets.map(p=>p.id===id?preset:p):[...presets,preset])
   }}>
     <h2>ルールプリセット</h2>
+    <label>対局形式<select value={size} onChange={e=>{
+      const next=e.target.value==='3'?3:4
+      setSize(next)
+      setId('')
+      setName('')
+      setRules(defaultRules(10,next))
+    }}>{tableSizes.map(n=><option key={n} value={n}>{tableLabel(n)}</option>)}</select></label>
     <label>編集するプリセット<select value={id} onChange={e=>{
       const next=options.find(p=>p.id===e.target.value)
       setId(next?.id??'')
       setName(next?.name??'')
-      setRules(next?.rules??defaultRules())
+      setRules(next?.rules??defaultRules(10,size))
     }}><option value="">新規作成</option>{options.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <label>プリセット名<input required maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
     <RuleFields rules={rules} onChange={setRules}/>
     <button className="primary" disabled={!name.trim()||!validRuleSet(rules)}>プリセットを保存</button>
   </form>
 }
+
