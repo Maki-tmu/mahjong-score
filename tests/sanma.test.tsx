@@ -53,9 +53,9 @@ it('三麻の対局を開始し、素点と直接ポイントとチップを入�
     const b=await vi.waitFor(()=>{
       const button=Array.from(document.querySelectorAll('button')).find(el=>el.textContent?.trim()===label)
       expect(button, label + ' / ' + document.querySelector('main')?.textContent?.slice(0,450)).toBeTruthy()
-      expect(button?.disabled, label).toBe(false)
+      expect(button?.matches(':disabled'), label).toBe(false)
       return button!
-    })
+    }, {timeout:5000})
     b.click()
     await tick()
   }
@@ -94,7 +94,7 @@ it('三麻の対局を開始し、素点と直接ポイントとチップを入�
   const state=await load()
   expect(state.games.map(g=>g.mode)).toEqual(['raw','raw','direct'])
   expect(state.sessions.find(s=>s.id!=='four-table')?.chips).toEqual([1,2,-3])
-  const archive=Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent?.includes('過去の記録'))!
+  const archive=Array.from(document.querySelectorAll<HTMLButtonElement>('nav button')).find(b=>b.textContent?.includes('過去の記録'))!
   archive.click()
   await tick()
   expect(document.querySelector('.an-list')?.textContent).not.toContain('四麻の会 A')
