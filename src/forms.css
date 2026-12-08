@@ -3,3 +3,16 @@
 .number .rankPick { flex: none; width: 4.7rem; margin: 0; }
 .member > label:first-of-type { min-width: 0; }
 .member + button { margin-top: .75rem; }
+
+.rule-fields {display:grid;gap:.6rem}
+.uma-fields {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem}
+.uma-fields input {min-width:0;width:100%;padding:.35rem}
+.check-label {display:flex;align-items:center;gap:.6rem}
+.check-label input {width:auto;min-height:auto}
+.score-row-title {display:flex;align-items:center;justify-content:space-between;gap:.45rem}
+.reorder {display:flex;gap:.2rem}
+.reorder button {padding:.4rem;min-width:34px}
+.drag-handle {touch-action:none;cursor:grab}
+.drag-handle:active {cursor:grabbing}
+.drop-target {outline:2px solid #14745e;outline-offset:2px}
+.bankruptcy-entry {margin:.65rem 0;border-top:1px solid #dce8e2;padding-top:.55rem}

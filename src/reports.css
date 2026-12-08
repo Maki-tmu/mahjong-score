@@ -45,3 +45,5 @@
 .rp-segment>span{background:#fff;color:#21372d;border-radius:4px;padding:0 3px;font-size:.75rem;line-height:1.25;font-weight:650}
 .self-row{background:#e9f6ee}.self-row .rp-name{font-size:1.05rem;font-weight:750}
 .bonus-summary{border-top:1px solid #dce5df;margin-top:12px;padding-top:12px}.bonus-summary span{display:inline-block;margin-right:6px}
+
+.self-row th {font-weight:800;font-size:1.06em}

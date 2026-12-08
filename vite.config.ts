@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['apple-touch-icon.png'],
+      includeAssets: ['apple-touch-icon.png','favicon.png','icon-192.png','icon-512.png'],
       manifest: {
         name: '麻雀成績帳', short_name: '麻雀成績帳', lang: 'ja',
         start_url: './', scope: './', display: 'standalone',
