@@ -1,6 +1,8 @@
-import { useState } from 'react'
-import { validRanks as ranksAreValid, formatPoints, parseScore, remainingScore, score, stats, validScores } from './core'
-import type { Player, Game, Session } from './core'
+import { useRef, useState } from 'react'
+import { formatPoints, parseScore, remainingScore, stats, validScores } from './core'
+import type { Player, Game, Session, RoundSettings } from './core'
+import {builtInPresets, calculateRound, defaultRules, seats, validBankruptcy, validRuleSet, type Bankruptcy, type Preset, type RuleSet} from './rules'
+import {RuleFields} from './RuleSettings'
 import './forms.css'
 
 export const localDate = (date: Date) => new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 16)
@@ -36,14 +38,15 @@ export function Members({players, onSave}: MemberProps) {
     </div>)}
     <button type="button" onClick={() => setRows([...rows, newPlayer(rows.length)])}>プレイヤーを追加</button>
     {duplicate && <p role="alert">同じ名前があります。区別できる名前を入力してください。</p>}
-    <details><summary>固定ルール</summary><p>四人半荘戦・25,000点持ち・30,000点返し。オカは20。ウマは対局会ごとに10–30または20–30を選択します。同点は該当順位のウマを均等に分け、トップが同点ならオカも分けます。</p></details>
     <button className="primary" disabled={!valid}>{players.length ? '変更を保存' : '設定を完了'}</button>
   </form>
 }
 
-type SessionProps = {players: Player[], session?: Session, onSave: (name: string, date: string, ids: string[], players: Player[], uma:10|20) => void, back: () => void}
-export function SessionForm({players, session, onSave, back}: SessionProps) {
-  const [uma,setUma]=useState<10|20>(session?.uma??10)
+type SessionProps = {players: Player[], session?: Session, presets: Preset[], onSave: (name: string, date: string, ids: string[], players: Player[], rules: RuleSet) => void, back: () => void}
+export function SessionForm({players, session, presets, onSave, back}: SessionProps) {
+  const [rules,setRules]=useState(() => session?.rules ?? defaultRules(session?.uma))
+  const [preset,setPreset]=useState(session ? '' : '10-30')
+  const sources=[...builtInPresets,...presets]
   const [date, setDate] = useState(localDate(session ? new Date(session.startedAt) : new Date()))
   const [name, setName] = useState(session?.name ?? '')
   const [people, setPeople] = useState(players)
@@ -56,7 +59,7 @@ export function SessionForm({players, session, onSave, back}: SessionProps) {
   })
   const clean = draft.trim()
   const duplicate = people.some(p => p.name === clean)
-  const valid = selected.length === 4 && Boolean(date) && Number.isFinite(Date.parse(date + '+09:00'))
+  const valid = validRuleSet(rules) && selected.length === 4 && Boolean(date) && Number.isFinite(Date.parse(date + '+09:00'))
   function toggle(id: string) {
     if (selected.includes(id)) select(selected.filter(x => x !== id))
     else if (selected.length < 4) select([...selected, id])
@@ -71,12 +74,20 @@ export function SessionForm({players, session, onSave, back}: SessionProps) {
   }
   return <form onSubmit={e => {
     e.preventDefault()
-    if (valid) onSave(name.trim() || date.slice(0, 10), new Date(date + '+09:00').toISOString(), selected, people, uma)
+    if (valid) onSave(name.trim() || date.slice(0, 10), new Date(date + '+09:00').toISOString(), selected, people, rules)
   }}>
     <h2>{session ? '対局会を編集' : '対局会を始める'}</h2>
     <label>開催日時（日本時間）<input required type="datetime-local" value={date} onChange={e => setDate(e.target.value)}/></label>
     <label>対局会の名前<input placeholder={date.slice(0, 10)} value={name} onChange={e => setName(e.target.value)}/></label>
-    <label>ウマ（オカは20 pt）<select disabled={!!session} value={uma} onChange={e=>setUma(e.target.value==='20'?20:10)}><option value="10">10–30（+30 / +10 / −10 / −30）</option><option value="20">20–30（+30 / +20 / −20 / −30）</option></select></label>
+    {!session?.endedAt&&<><label>ルールプリセット<select value={preset} onChange={e=>{
+      setPreset(e.target.value)
+      const option=sources.find(p=>p.id===e.target.value)
+      if(option) setRules(option.rules)
+    }}><option value="">カスタム</option>{sources.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    <details><summary>対局会のルールを調整</summary>
+      {session&&<p>半荘の記録済みポイントは保存時のルールで集計します。</p>}
+      <RuleFields rules={rules} onChange={r=>{setPreset('');setRules(r)}}/>
+    </details></>}
     <h3>参加メンバー（{selected.length}/4人）</h3>
     <p aria-live="polite">{selected.map(id => people.find(p => p.id === id)?.name).join('・') || 'メンバーを選んでください。'}</p>
     {!session && <>
@@ -93,82 +104,156 @@ export function SessionForm({players, session, onSave, back}: SessionProps) {
   </form>
 }
 
-type EntryProps = {uma:10|20; players: Player[], games: Game[], game?: Game, onSave: (scores: number[], rankOrder?: number[], points?: number[], ranks?: number[]) => void, back: () => void}
+type EntryProps = {
+  rules: RuleSet
+  players: Player[]
+  games: Game[]
+  game?: Game
+  onSave: (result: Pick<Game,'mode'|'scores'|'points'|'ranks'|'roundSettings'|'rankOrder'>) => void
+  back: () => void
+}
 const changeSign = (value: string) => value.startsWith('-') ? value.slice(1) : '-' + value.replace(/^\+/, '')
-export function Entry({uma,players, games, game, onSave, back}: EntryProps) {
+const pointValid = (v:string) => /^[+-]?(?:\d+(?:\.\d?)?|\.\d)$/.test(v) &&
+  Number.isSafeInteger(Math.round(Number(v)*10)) && Math.abs(Number(v)) < Number.MAX_SAFE_INTEGER / 240
+
+export function Entry({rules: current, players, games, game, onSave, back}: EntryProps) {
+  const saved = game?.roundSettings
+  const rules = saved?.rules ?? (game ? defaultRules(game.uma) : current)
+  const last = games.at(-1)?.roundSettings
   const [mode, setMode] = useState<'raw'|'direct'>(game?.mode ?? 'raw')
-  const [inputs, setInputs] = useState<string[]>(() => game && game.mode !== 'direct' ? game.scores.map(n => String(n / 100)) : blankInputs())
-  const [pointInputs, setPoints] = useState<string[]>(() => game?.points?.map(String) ?? blankInputs())
-  const [ranks, setRanks] = useState<string[]>(() => game?.ranks?.map(String) ?? blankInputs())
-  const [autoSeat, setAutoSeat] = useState<number|null>(null)
-  const remainder = remainingScore(inputs)
-  const values = inputs.map((v, i) => i === autoSeat && remainder !== null ? String(remainder / 100) : v)
-  function update(i: number, value: string) {
-    const editingAuto = i === autoSeat
-    const next = (editingAuto ? values : inputs).map((old, j) => i === j ? value : old)
-    setInputs(next)
-    if (editingAuto) setAutoSeat(null)
-    else if (autoSeat === null && value && remainingScore(next) !== null) setAutoSeat(next.indexOf(''))
-  }
-  const parsed = values.map(parseScore)
-  const raw = parsed.map(value => value ?? 0)
-  const total = raw.reduce((a, b) => a + b, 0)
-  const rawValid = parsed.every(v => v !== null) && validScores(raw)
-  const legacyOrder = game?.rankOrder && raw.every((n, i) => n === game.scores[i]) ? game.rankOrder : undefined
-  const results = rawValid ? score(raw, legacyOrder, uma) : null
-  const gameIndex = game ? games.findIndex(g => g.id === game.id) : games.length
-  const previous = stats(games.slice(0, gameIndex))
-  const [pointSeat,setPointSeat]=useState<number|null>(null)
-  const isPoint=(v:string)=>/^[+-]?(?:\d+(?:\.\d?)?|\.\d)$/.test(v) && Number.isSafeInteger(Math.round(Number(v)*10)*6)
-  const others=pointInputs.filter((_,i)=>i!==pointSeat)
-  const autoPoint=pointSeat!==null && others.every(isPoint)
-    ? -others.reduce((sum,v)=>sum+Math.round(Number(v)*10),0)/10 : null
-  const points=pointInputs.map((v,i)=>i===pointSeat && autoPoint!==null ? String(autoPoint) : v)
-  const tenths = points.map(v => Math.round(Number(v) * 10))
-  const directTotal = tenths.reduce((a, b) => a + b, 0) / 10
-  const validPoints = points.every((v, i) => /^[+-]?(?:\d+(?:\.\d?)?|\.\d)$/.test(v) && Number.isSafeInteger(tenths[i] * 6))
-  const validRanks = ranksAreValid(ranks.map(Number))
+  const [inputs, setInputs] = useState(() => game && game.mode !== 'direct' ? game.scores.map(n => String(n/100)) : blankInputs())
+  const [pointInputs, setPoints] = useState(() => game?.points?.map(String) ?? blankInputs())
+  const [displayOrder, setDisplayOrder] = useState(() => saved?.displayOrder ?? last?.displayOrder ?? seats)
+  const [seatOrder, setSeatOrder] = useState(() => saved?.seatOrder ?? last?.seatOrder ?? seats)
+  const [dealer, setDealer] = useState(() => saved?.dealer ?? seatOrder[0])
+  const [method, setMethod] = useState<Bankruptcy['method']|''>(saved?.bankruptcy?.method ?? '')
+  const [payer, setPayer] = useState(saved?.bankruptcy?.payer ?? -1)
+  const [receivers, setReceivers] = useState(saved?.bankruptcy?.receivers ?? [])
+  const drag = useRef<number|null>(null)
+  const [target,setTarget] = useState<number|null>(null)
   const direct = mode === 'direct'
-  const valid = direct ? validPoints && validRanks : rawValid
-  function changePoints(i: number, value: string) {
-    if (!/^[+-]?\d*(?:\.\d?)?$/.test(value)) return
-    const manual=i===pointSeat
-    const next=(manual?points:pointInputs).map((p,j)=>j===i?value:p)
-    setPoints(next)
-    if(manual)setPointSeat(null)
-    else if(pointSeat===null && value && next.includes('') && next.filter(isPoint).length===3)setPointSeat(next.indexOf(''))
+  const rawAuto = inputs.indexOf('')
+  const remainder = remainingScore(inputs,rules.start)
+  const values = inputs.map((v,i)=>i===rawAuto && remainder!==null ? String(remainder/100) : v)
+  const parsed = values.map(parseScore)
+  const raw = parsed.map(value=>value??0)
+  const total = raw.reduce((a,b)=>a+b,0)
+  const rawValid = parsed.every(v=>v!==null) && validScores(raw,rules.start)
+  const pointAuto = pointInputs.indexOf('')
+  const entered = pointInputs.filter(v=>v!=='')
+  const autoPoint = entered.length===3 && entered.every(pointValid) ?
+    -entered.reduce((a,v)=>a+Math.round(Number(v)*10),0)/10 : null
+  const points = pointInputs.map((v,i)=>i===pointAuto && autoPoint!==null?String(autoPoint):v)
+  const directTotal = points.reduce((a,v)=>a+Math.round(Number(v)*10),0)
+  const directValid = points.every(pointValid) && directTotal===0
+  const payers = seats.filter(i=>direct || (parsed[i]!==null && raw[i]<0))
+  const askedForBonus = rules.bankruptcy && !!method
+  const bankruptcy = method ? {payer,receivers,method} : undefined
+  const bonusValid = !askedForBonus || !!bankruptcy && validBankruptcy(bankruptcy,rules,direct?null:raw)
+  const roundSettings:RoundSettings={rules,seatOrder,dealer,displayOrder,...(askedForBonus && bonusValid?{bankruptcy}:{})}
+  const results = (direct?directValid:rawValid) && bonusValid ?
+    calculateRound(direct?points.map(Number):raw,direct,rules,seatOrder,dealer,roundSettings.bankruptcy) : null
+  const gameIndex = game ? games.findIndex(g=>g.id===game.id) : games.length
+  const previous = stats(games.slice(0, gameIndex))
+
+  function move(from: number, to: number) {
+    setDisplayOrder(order=>{
+      const next=order.filter(i=>i!==from)
+      next.splice(order.indexOf(to),0,from)
+      return next
+    })
   }
-  return <form onSubmit={event => {
+  function dragSeat(x:number,y:number) {
+    const hit=document.elementFromPoint?.(x,y)?.closest<HTMLElement>('[data-entry-seat]')
+    return hit ? Number(hit.dataset.entrySeat) : null
+  }
+
+  return <form onSubmit={event=>{
     event.preventDefault()
-    if (!valid) return
-    if (!direct) onSave(raw, legacyOrder)
-    else if (directTotal === 0 || confirm('ポイント合計は ' + formatPoints(directTotal) + ' pt です。0 pt と異なりますが、この内容で保存しますか？')) onSave([], undefined, points.map(Number), ranks.map(Number))
+    if (!results) return
+    if (direct) onSave({mode,scores:[],points:points.map(Number),ranks:results.map(r=>r.rank),rankOrder:undefined,roundSettings})
+    else onSave({mode,scores:raw,points:undefined,ranks:undefined,rankOrder:undefined,roundSettings})
   }}>
-    <h2>第{gameIndex + 1}半荘　対局結果入力</h2>
+    <h2>第{gameIndex+1}半荘　対局結果入力</h2>
     <div className="segment" aria-label="入力方式">
-      <button type="button" aria-pressed={!direct} onClick={() => setMode('raw')}>素点入力</button>
-      <button type="button" aria-pressed={direct} onClick={() => setMode('direct')}>ポイント直接入力</button>
+      <button type="button" aria-pressed={!direct} onClick={()=>setMode('raw')}>素点入力</button>
+      <button type="button" aria-pressed={direct} onClick={()=>setMode('direct')}>ポイント直接入力</button>
     </div>
-    <p>{direct ? '各人の順位と計算済みのポイントを入力します。3人分を入力すると残りは合計0 ptになるよう自動計算します。同点は同じ順位を選びます。例：1位・1位・3位・4位。' : '下2桁の「00」を省略します。45,200点なら「452」です。3人分を入力すると、残り1人を自動計算します。'}</p>
-    {players.map((p, i) => <div className="scoreRow" key={p.id}>
-      <label htmlFor={'p' + i}><i style={{background: p.color}}/>{p.name}</label>
-      <div className="number">
-        {direct && <select className="rankPick" aria-label={p.name + 'の順位'} value={ranks[i]} onChange={e => setRanks(ranks.map((v, j) => j === i ? e.target.value : v))}>
-          <option value="">順位</option>{[1,2,3,4].map(n => <option key={n} value={n}>{n}位</option>)}
-        </select>}
-        <button type="button" aria-label={p.name + 'の符号切替'} onClick={() => direct ? changePoints(i, changeSign(points[i])) : update(i, changeSign(values[i]))}>±</button>
-        <input id={'p' + i} autoComplete="off" inputMode={direct ? 'decimal' : 'numeric'} enterKeyHint={i === 3 ? 'done' : 'next'} placeholder="0" value={direct ? points[i] : values[i]} onFocus={e => e.target.select()}
-          onKeyDown={e => {if (e.key === 'Enter') {e.preventDefault(); if (i < 3) document.getElementById('p' + (i + 1))?.focus(); else e.currentTarget.blur()}}}
-          onChange={e => {const value = e.target.value.replace(/^−/, '-'); if (direct) changePoints(i, value); else if (/^-?\d*$/.test(value)) update(i, value)}}/>
-        <b>{direct ? 'pt' : '00 点'}</b>
+    <label>起家<select value={dealer} onChange={e=>setDealer(Number(e.target.value))}>
+      {seatOrder.map(i=><option key={i} value={i}>{players[i].name}</option>)}
+    </select></label>
+    <details><summary>実際の座席順（反時計回り）</summary><p>同点時は起家からこの順に優先します。</p>
+      {seatOrder.map((seat,index)=><label key={index}>席 {index+1}
+        <select value={seat} onChange={e=>{
+          const next=Number(e.target.value)
+          setSeatOrder(order=>order.map((v,i)=>i===index?next:v===next?seat:v))
+        }}>{players.map((p,i)=><option key={p.id} value={i}>{p.name}</option>)}</select>
+      </label>)}
+    </details>
+    <p>{direct?'3人分を入力すると残りは合計0 ptになるよう補完します。順位は飛び賞を加える前に決まります。':'下2桁の「00」を省略します。45,200点なら「452」です。3人分を入力すると残りを補完します。'}</p>
+    <button type="button" onClick={()=>{
+      const self=players.findIndex(p=>p.isSelf)
+      const pivot=seatOrder.indexOf(self)
+      setDisplayOrder(pivot<0?seatOrder:[...seatOrder.slice(pivot),...seatOrder.slice(0,pivot)])
+    }}>自分から反時計回りに表示</button>
+    {displayOrder.map((i,index)=>{
+      const player=players[i]
+      const result=results?.[i]
+      return <div className={'scoreRow'+(target===i?' drop-target':'')} key={player.id} data-entry-seat={i}>
+        <div className="score-row-title">
+          <label htmlFor={'p'+i}><i style={{background:player.color}}/>{player.name}</label>
+          <div className="reorder">
+            <button type="button" className="drag-handle" aria-label={player.name+'をドラッグで並べ替え'}
+              onPointerDown={e=>{if(e.button!==0)return;drag.current=i;e.currentTarget.setPointerCapture?.(e.pointerId);setTarget(i)}}
+              onPointerMove={e=>{if(drag.current===i)setTarget(dragSeat(e.clientX,e.clientY))}}
+              onPointerUp={e=>{const drop=dragSeat(e.clientX,e.clientY);if(drag.current===i&&drop!==null&&drop!==i)move(i,drop);drag.current=null;setTarget(null)}}
+              onPointerCancel={()=>{drag.current=null;setTarget(null)}}>☰</button>
+            <button type="button" aria-label={player.name+'を上へ'} disabled={index===0} onClick={()=>move(i,displayOrder[index-1])}>↑</button>
+            <button type="button" aria-label={player.name+'を下へ'} disabled={index===3} onClick={()=>move(i,displayOrder[index+1])}>↓</button>
+          </div>
+        </div>
+        <div className="number">
+          <button type="button" aria-label={player.name+'の符号切替'} onClick={()=>{
+            if(direct)setPoints(points.map((v,j)=>j===i?changeSign(v):pointInputs[j]))
+            else setInputs(values.map((v,j)=>j===i?changeSign(v):inputs[j]))
+          }}>±</button>
+          <input id={'p'+i} autoComplete="off" inputMode={direct?'decimal':'numeric'} enterKeyHint={index===3?'done':'next'}
+            placeholder="0" value={direct?points[i]:values[i]} onFocus={e=>e.currentTarget.select()}
+            onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(index<3)document.getElementById('p'+displayOrder[index+1])?.focus();else e.currentTarget.blur()}}}
+            onChange={e=>{
+              const value=e.target.value.replace(/^−/,'-')
+              if(direct && /^[+-]?\d*(?:\.\d?)?$/.test(value))setPoints(pointInputs.map((v,j)=>j===i?value:v))
+              if(!direct && /^-?\d*$/.test(value))setInputs(inputs.map((v,j)=>j===i?value:v))
+            }}/>
+          <b>{direct?'pt':'00 点'}</b>
+        </div>
+        <small>{!direct&&(parsed[i]===null?'未入力':raw[i].toLocaleString()+' 点')}
+          {result&&` ／ ${result.rank}位　獲得 ${formatPoints(result.points)} pt${result.bonusPoints?'（飛び賞 '+formatPoints(result.bonusPoints)+' pt）':''}　累計 ${formatPoints(previous[i].points+result.points)} pt`}</small>
       </div>
-      {!direct && <small>{parsed[i] === null ? '未入力' : raw[i].toLocaleString() + ' 点'}{results && ` ／ ${results[i].rank}位　ウマ ${formatPoints(results[i].uma)}　オカ ${formatPoints(results[i].oka)}　獲得 ${formatPoints(results[i].points)}　累計 ${formatPoints(previous[i].points + results[i].points)}`}</small>}
-    </div>)}
-    {!direct && autoSeat !== null && remainder !== null && <p>{players[autoSeat].name}の素点を自動計算しました。</p>}
-    {!direct && <div className="total"><strong>合計 {total.toLocaleString()} 点</strong><span>{total === 100000 ? '合計一致' : Math.abs(100000 - total).toLocaleString() + '点' + (total < 100000 ? '不足' : '超過')}</span></div>}
-    {direct && pointSeat!==null && autoPoint!==null && <p>{players[pointSeat].name}のポイントを自動計算しました。</p>}
-    {direct && validPoints && <p aria-live="polite">合計 {formatPoints(directTotal)} pt{directTotal !== 0 && '（合計が0 ptと異なります。確認後に保存できます。）'}</p>}
-    <button className="primary" disabled={!valid}>{game ? '対局結果を更新' : '対局結果を登録'}</button>
+    })}
+    {!direct&&remainder!==null&&<p>{players[rawAuto].name}の素点を自動計算しました。</p>}
+    {direct&&autoPoint!==null&&<p>{players[pointAuto].name}のポイントを自動計算しました。</p>}
+    <div className="total"><strong>合計 {direct?formatPoints(directTotal/10)+' pt':total.toLocaleString()+' 点'}</strong>
+      <span>{direct?(directTotal===0?'合計一致':'合計を0 ptにしてください'):(total===rules.start*4?'合計一致':(rules.start*4).toLocaleString()+'点が必要です')}</span></div>
+    {rules.bankruptcy&&<div className="bankruptcy-entry">
+      <label>飛び賞<select value={method} onChange={e=>{setMethod(e.target.value as typeof method);setReceivers([])}}>
+        <option value="">なし</option><option value="ron">ロン（ダブロン・トリロン含む）</option><option value="tsumo">ツモ</option><option value="draw">流局</option>
+      </select></label>
+      {method&&<>
+        <label>箱下になった人<select value={payer} onChange={e=>{const next=Number(e.target.value);setPayer(next);setReceivers(receivers.filter(i=>i!==next))}}>
+          <option value="-1">選択</option>{payers.map(i=><option key={i} value={i}>{players[i].name}</option>)}
+        </select></label>
+        <p>{direct?'箱下になった人を指定してください。':'箱下になった人から選択してください。'}</p>
+        <div role="group" aria-label={method==='draw'?'テンパイ者':'和了者'}>
+          <p>{method==='draw'?'テンパイ者':'和了者'}</p>
+          {seats.filter(i=>i!==payer).map(i=><label className="check-label" key={i}>
+            <input type="checkbox" checked={receivers.includes(i)} onChange={e=>setReceivers(e.target.checked?(method==='tsumo'?[i]:[...receivers,i]):receivers.filter(n=>n!==i))}/>{players[i].name}
+          </label>)}
+        </div>
+        {!bonusValid&&<p>箱下になった人と受取人を指定してください。</p>}
+      </>}
+    </div>}
+    <button className="primary" disabled={!results}>{game?'対局結果を更新':'対局結果を登録'}</button>
     <button type="button" onClick={back}>キャンセル</button>
   </form>
 }

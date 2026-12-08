@@ -8,9 +8,9 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   vi.stubGlobal('scrollTo',()=>{})
   vi.stubGlobal('ResizeObserver',class {observe(){} disconnect(){} unobserve(){}})
   await import('../src/main')
-  const click=async(text:string)=>{
+  const click=async(text:string, label=false)=>{
     const button=await vi.waitFor(()=>{
-      const b=Array.from(document.querySelectorAll('button')).find(x=>x.textContent?.trim()===text)
+      const b=Array.from(document.querySelectorAll('button')).find(x=>label?x.getAttribute('aria-label')===text:x.textContent?.trim()===text)
       expect(b).toBeTruthy()
       expect(b?.disabled).toBe(false)
       return b!
@@ -43,22 +43,26 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   expect((await load()).games[0].rankOrder).toBeUndefined()
   await click('＋　対局結果を登録')
   await click('ポイント直接入力')
-  for(const [i,value] of ['54.2','12.8','-18.5','-48.4'].entries()){
-    const rank=document.querySelectorAll<HTMLSelectElement>('select.rankPick')[i]
-    if(i===3) expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-48.5')
-    rank.value=String(i+1)
-    rank.dispatchEvent(new Event('change',{bubbles:true}))
-    await new Promise(resolve=>setTimeout(resolve,1))
+  for(const [i,value] of ['54.2','12.8','-18.5'].entries()){
     fill(document.querySelector<HTMLInputElement>('#p'+i)!,value)
     await new Promise(resolve=>setTimeout(resolve,1))
   }
-  const confirmSave=vi.fn(()=>false)
-  vi.stubGlobal('confirm',confirmSave)
+  expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-48.5')
+  const firstRun=document.querySelector<HTMLSelectElement>('label select')!
+  firstRun.value='1'
+  firstRun.dispatchEvent(new Event('change',{bubbles:true}))
+  await click('南田を上へ',true)
+  expect(document.querySelector('[data-entry-seat]')?.getAttribute('data-entry-seat')).toBe('1')
+  expect(document.querySelector<HTMLInputElement>('#p1')!.value).toBe('12.8')
   await click('対局結果を登録')
-  expect((await load()).games).toHaveLength(1)
-  confirmSave.mockReturnValue(true)
-  await click('対局結果を登録')
-  expect((await load()).games[1].points).toEqual([54.2,12.8,-18.5,-48.4])
+  const direct=(await load()).games[1]
+  expect(direct.points).toEqual([54.2,12.8,-18.5,-48.5])
+  expect(direct.ranks).toEqual([1,2,3,4])
+  expect(direct.roundSettings).toMatchObject({dealer:1,displayOrder:[1,0,2,3]})
+  await click('＋　対局結果を登録')
+  expect(document.querySelector('[data-entry-seat]')?.getAttribute('data-entry-seat')).toBe('1')
+  await click('キャンセル')
+  await click('開催中の対局会へ')
   await click('結果共有')
   expect(document.querySelector('.rp-sheet')?.textContent).toContain('全2半荘')
   expect((await load()).games[0].scores).toEqual([105200,0,0,-5200])

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { toBlob } from 'html-to-image'
-import { gameResults, stats, type Game, type Player, type Session } from './core'
+import { formatPoints, gameResults, stats, type Game, type Player, type Session } from './core'
 import './reports.css'
 
 type Results = { players: Player[]; games: Game[] }
@@ -24,14 +24,14 @@ function Empty() {
 function ChipCount({value}:{value:number}) {
   return <span className={value>0?'rp-pos':value<0?'rp-neg':''}>{value>0?'+':''}{value}枚</span>
 }
-export function FinalRanking({players,games,chips}:Results & {chips?:number[]|null}) {
+export function FinalRanking({players,games,chips,chipPoints=2}:Results & {chips?:number[]|null;chipPoints?:number}) {
   const totals=stats(games)
   const rows=players.map((player,i)=>({player,points:totals[i].points,chips:chips?.[i]})).sort((a,b)=>b.points-a.points)
   return <section className="rp-card"><h2>対局会の結果</h2>
     <table aria-label="麻雀ポイントによる順位" className="rp-table rp-final"><colgroup><col style={{width:'13%'}}/><col style={{width:'35%'}}/><col style={{width:'30%'}}/><col style={{width:'22%'}}/></colgroup>
     <thead><tr>{['順位','名前','麻雀 pt','チップ'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{rows.map(row=><tr key={row.player.id} className={row.player.isSelf?'self-row':undefined}><td>{games.length?1+rows.findIndex(other=>other.points===row.points):'—'}</td><th scope="row"><Name player={row.player}/>{row.player.isSelf&&<small> 自分</small>}</th><td className="rp-big">{games.length?<Points value={row.points}/>:'—'}</td><td>{row.chips===undefined?'—':<ChipCount value={row.chips}/>}</td></tr>)}</tbody></table>
-    {chips&&<div className="bonus-summary"><h3>チップ込み総合（1枚＝2 pt）</h3>{[...rows].sort((a,b)=>(b.points+b.chips!*2)-(a.points+a.chips!*2)).map(r=><span key={r.player.id}>{r.player.name} <Points value={r.points+r.chips!*2}/></span>)}</div>}
+    {chips&&<div className="bonus-summary"><h3>チップ込み総合（1枚＝{formatPoints(chipPoints)} pt）</h3>{[...rows].sort((a,b)=>(b.points+b.chips!*chipPoints)-(a.points+a.chips!*chipPoints)).map(r=><span key={r.player.id}>{r.player.name} <Points value={r.points+r.chips!*chipPoints}/></span>)}</div>}
   </section>
 }
 function cumulative(games: Game[]) {
@@ -89,18 +89,18 @@ export function Analysis({ players, games, chips }: Results & {chips?:number[]|n
   return <><FinalRanking {...{players,games,chips}}/><label className="rp-select">個人成績<select value={index} onChange={e => setIndex(Number(e.target.value))}>{players.map((p,i) => <option key={p.id} value={i}>{p.name}</option>)}</select></label>
     <Personal {...{players,games,index,chips}}/><Distribution {...{players,games}}/><Trend {...{players,games}}/></>
 }
-export function RoundTable({players,games,chips}:Results & {chips?:number[]|null}) {
+export function RoundTable({players,games,chips,chipPoints=2}:Results & {chips?:number[]|null;chipPoints?:number}) {
   const base=stats(games).map(player=>player.points)
-  const chipPoints=chips?.map(n=>n*2)
+  const converted=chips?.map(n=>n*chipPoints)
   function pointRow(label:string, values:number[], key:string){
     return <tr key={key}><th scope="row">{label}</th>{values.map((value,i)=><td key={players[i].id}><Points value={value}/></td>)}</tr>
   }
   return <section className="rp-card"><h2>半荘別ポイント表</h2>
-    {!games.length && !chipPoints ? <Empty/> : <table aria-label="半荘別ポイント表" className="rp-table rp-rounds">
+    {!games.length && !converted ? <Empty/> : <table aria-label="半荘別ポイント表" className="rp-table rp-rounds">
       <thead><tr><th scope="col">半荘</th>{players.map(p=><th scope="col" key={p.id}>{p.name}</th>)}</tr></thead>
       <tbody>{games.map((g,i)=>pointRow('第'+(i+1)+'戦',gameResults(g).map(r=>r.points),g.id))}</tbody>
-      <tfoot>{chipPoints && <>{pointRow('半荘計',base,'base')}<tr><th scope="row">チップ</th>{chips!.map((n,i)=><td key={players[i].id}><ChipCount value={n}/></td>)}</tr></>}
-        {pointRow(chips?'チップ込み計':'合計',base.map((n,i)=>n+(chipPoints?.[i]??0)),'total')}</tfoot>
+      <tfoot>{converted && <>{pointRow('半荘計',base,'base')}<tr><th scope="row">チップ</th>{chips!.map((n,i)=><td key={players[i].id}><ChipCount value={n}/></td>)}</tr></>}
+        {pointRow(chips?'チップ込み計':'合計',base.map((n,i)=>n+(converted?.[i]??0)),'total')}</tfoot>
     </table>}
   </section>
 }
@@ -111,7 +111,7 @@ export function History({players,games,onEdit,onDelete}:Results & {onEdit?:(g:Ga
     const rows = gameResults(g)
     return <section className="rp-card" key={g.id}><header className="rp-history-title"><h3>第{i+1}半荘　{g.mode==='direct'?'ポイント入力':'素点入力'}</h3><time>{new Date(g.playedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></header>
       <table className="rp-table"><thead><tr><th>名前</th><th>順位</th><th>素点</th><th>獲得 pt</th><th>累計 pt</th></tr></thead>
-      <tbody>{players.map((p,j) => <tr key={p.id}><th scope="row"><Name player={p}/></th><td>{count(g.ranks?.[j] ?? rows[j].rank)}</td><td>{g.mode==='direct'?'—':g.scores[j].toLocaleString('ja-JP')}</td>
+      <tbody>{players.map((p,j) => <tr key={p.id}><th scope="row"><Name player={p}/></th><td>{count(g.roundSettings ? rows[j].rank : g.ranks?.[j] ?? rows[j].rank)}</td><td>{g.mode==='direct'?'—':g.scores[j].toLocaleString('ja-JP')}</td>
         <td><Points value={rows[j].points}/></td><td><Points value={running[i+1].values[j]}/></td></tr>)}</tbody></table>
       {(onEdit || onDelete) && <div className="rp-actions">{onEdit && <button onClick={()=>onEdit(g)}>編集</button>}{onDelete && <button onClick={()=>onDelete(g)}>削除</button>}</div>}</section>
   }).reverse()}</div>
@@ -152,8 +152,8 @@ export function Share({players,games,session,onBack}:Results & {session:Session;
   return <div className="rp-share"><div className="rp-actions"><button onClick={onBack}>戻る</button>
     <button disabled={busy} aria-pressed={!detailed} onClick={()=>{setDetailed(false);setFile(null)}}>簡易版</button><button disabled={busy} aria-pressed={detailed} onClick={()=>{setDetailed(true);setFile(null)}}>詳細版</button></div>
     <div className="rp-sheet" ref={sheet}><header><span>麻雀成績帳</span><h1>{session.name}</h1><p>{date(session.startedAt)}　全{games.length}半荘　{session.endedAt?'最終成績':'途中成績'}</p></header>
-      <FinalRanking {...{players,games}} chips={session.chips}/>{!detailed&&<Places {...{players,games}}/>}
-      {detailed && <><RoundTable {...{players,games}} chips={session.chips}/><Trend {...{players,games}}/><Distribution {...{players,games}}/>{players.map((p,i)=><Personal key={p.id} {...{players,games}} index={i} chips={session.chips}/>)}<h2>全対局の結果</h2><History {...{players,games}}/></>}
+      <FinalRanking {...{players,games}} chips={session.chips} chipPoints={session.rules?.chipPoints}/>{!detailed&&<Places {...{players,games}}/>}
+      {detailed && <><RoundTable {...{players,games}} chips={session.chips} chipPoints={session.rules?.chipPoints}/><Trend {...{players,games}}/><Distribution {...{players,games}}/>{players.map((p,i)=><Personal key={p.id} {...{players,games}} index={i} chips={session.chips}/>)}<h2>全対局の結果</h2><History {...{players,games}}/></>}
     </div><div className="rp-actions"><button disabled={busy} onClick={makeImage}>{busy?'画像を作成中…':'PNG画像を作成'}</button>
     {url && file && <a href={url} download={file.name}>画像を保存</a>}
     {supportsShare && file && <button onClick={async()=>{try {await navigator.share({files:[file]})} catch(e) {if (!(e instanceof Error && e.name==='AbortError')) setError('共有できませんでした。「画像を保存」をお試しください。')}}}>画像を共有</button>}</div>
