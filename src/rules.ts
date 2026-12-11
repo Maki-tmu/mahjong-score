@@ -1,3 +1,10 @@
+export const calculationLabels = {
+  decimal: '小数第1位',
+  integer: '整数（五捨六入）',
+  ceiling: '小数点切り上げ',
+} as const
+export type CalculationMode = keyof typeof calculationLabels
+
 export type RuleSet = {
   start: number
   returnScore: number
@@ -6,7 +13,7 @@ export type RuleSet = {
   belowZero: 'actual' | 'zero'
   bankruptcy: boolean
   bankruptcyPoints: number
-  calculation: 'decimal' | 'integer'
+  calculation: CalculationMode
   chipPoints: number
 }
 export type Preset = { id: string; name: string; rules: RuleSet }
@@ -44,7 +51,7 @@ export function validRuleSet(value: unknown, size?: TableSize): value is RuleSet
     Array.isArray(r.uma) && (size === undefined ? r.uma.length === 3 || r.uma.length === 4 : r.uma.length === size) && r.uma.every(n => validTenths(n, -1000000)) &&
     validTenths(r.oka, -1000000) && (r.belowZero === 'actual' || r.belowZero === 'zero') &&
     typeof r.bankruptcy === 'boolean' && validTenths(r.bankruptcyPoints, 0) &&
-    (r.calculation === 'decimal' || r.calculation === 'integer') &&
+    typeof r.calculation === 'string' && Object.hasOwn(calculationLabels,r.calculation) &&
     (r.calculation !== 'integer' || (r.returnScore % 1000 === 0 && r.uma.every(Number.isInteger))) &&
     validTenths(r.chipPoints, 0)
 }
@@ -81,10 +88,11 @@ export function calculateRound(values: number[], direct: boolean, rules: RuleSet
     const rank = order.indexOf(i)
     const settled = rules.belowZero === 'zero' ? Math.max(raw,0) : raw
     const adjusted = rules.calculation === 'integer' && rank > 0 ? roundRaw(settled) : settled
-    return (adjusted - rules.returnScore) / 100 * 6 + Math.round(rules.uma[rank] * 10) * 6 +
+    const units = (adjusted - rules.returnScore) / 100 * 6 + Math.round(rules.uma[rank] * 10) * 6 +
       (rank === 0 ? Math.round(rules.oka * 10) * 6 : 0)
+    return rules.calculation === 'ceiling' && rank > 0 ? Math.ceil(units / 60) * 60 : units
   })
-  if (!direct && rules.calculation === 'integer') {
+  if (!direct && rules.calculation !== 'decimal') {
     base[order[0]] = -sum(base.filter((_,i) => i !== order[0]))
   } else if (!direct && rules.belowZero === 'zero') {
     // Charge the points forgiven by the floor to the top finisher.
@@ -97,3 +105,4 @@ export function calculateRound(values: number[], direct: boolean, rules: RuleSet
       uma:direct ? 0 : rules.uma[rank], oka:!direct && rank === 0 ? rules.oka : 0}
   })
 }
+

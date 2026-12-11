@@ -214,6 +214,7 @@ export function Entry({rules: current, players, games, game, onSave, back}: Entr
     {displayOrder.map((i,index)=>{
       const player=players[i]
       const result=results?.[i]
+      const wholePoints=!direct&&rules.calculation==='ceiling'&&Number.isInteger(result?.points)
       return <div className={'scoreRow'+(target===i?' drop-target':'')} key={player.id} data-entry-seat={i}>
         <div className="score-row-title">
           <label htmlFor={'p'+i}><i style={{background:player.color}}/>{player.name}</label>
@@ -243,7 +244,7 @@ export function Entry({rules: current, players, games, game, onSave, back}: Entr
           <b>{direct?'pt':'00 点'}</b>
         </div>
         <small>{!direct&&(parsed[i]===null?'未入力':raw[i].toLocaleString()+' 点')}
-          {result&&` ／ ${result.rank}位　獲得 ${formatPoints(result.points)} pt${result.bonusPoints?'（飛び賞 '+formatPoints(result.bonusPoints)+' pt）':''}　累計 ${formatPoints(previous[i].points+result.points)} pt`}</small>
+          {result&&` ／ ${result.rank}位　獲得 ${wholePoints?result.points:formatPoints(result.points)} pt${result.bonusPoints?'（飛び賞 '+formatPoints(result.bonusPoints)+' pt）':''}　累計 ${formatPoints(previous[i].points+result.points)} pt`}</small>
       </div>
     })}
     {!direct&&remainder!==null&&<p>{players[rawAuto].name}の素点を自動計算しました。</p>}
@@ -290,4 +291,5 @@ export function Chips({session,players,onSave,back}:{session:Session,players:Pla
  const valid=values.every((v,i)=>/^-?\d+$/.test(v)&&Number.isSafeInteger(numbers[i]))&&sum===0
  return <form onSubmit={e=>{e.preventDefault();if(valid&&confirm(session.endedAt?'チップ記録を更新しますか？':'この成績で対局会を終了しますか？'))onSave(numbers)}}><h2>ゲーム内チップ</h2><p>赤ドラ・一発・裏ドラにつき各1枚。開始時からの増減を入力してください。増減なしは「0」です。{size-1}人分を入力すると、残り1人の枚数を自動計算します。</p>{players.map((p,i)=><label key={p.id}>{p.name}<div className="number"><button type="button" aria-label={p.name+'の符号切替'} onClick={()=>update(i,values[i].startsWith('-')?values[i].slice(1):'-'+values[i])}>±</button><input inputMode="numeric" value={values[i]} onFocus={e=>e.target.select()} onChange={e=>update(i,e.target.value)}/> 枚</div></label>)}{auto&&<small>{players[blank].name}の枚数を自動計算しました。</small>}<p>合計 {Number.isFinite(sum)?sum:'—'} 枚（{size}人で0枚）</p><button disabled={!valid} className="primary">{session.endedAt?'チップを更新':'成績を確認して終了'}</button><button type="button" onClick={back}>戻る</button></form>
 }
+
 
