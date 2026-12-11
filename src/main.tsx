@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {load,save,backup,migrationBackup,restore,resultsCsv,statsCsv,sessionSize} from './core'
 import type {State,Game,Session} from './core'
-import {defaultRules,tableLabel,type TableSize} from './rules'
+import {calculationLabels,defaultRules,tableLabel,type TableSize} from './rules'
 import {PresetSettings} from './RuleSettings'
 import {RoundTable,FinalRanking,Distribution,Trend,History,Share} from './Reports'
 import {Members,SessionForm,Entry,Chips,localDate} from './Forms'
@@ -91,7 +91,7 @@ function App(){
  const delGame=(g:Game)=>{if(confirm('この半荘を削除しますか？ 以降の成績も再計算します。'))void commit({...state,games:games.filter(x=>x.id!==g.id)},()=>notice('半荘を削除しました。'))}
  const missing=<section><h2>対局会がありません</h2><button onClick={()=>navigate('新規')}>新規対局会を開始</button></section>
  const nav=(p:string)=>{if(p==='ホーム'||p==='対局会')select(active?.id??'');navigate(p)}
- const sessionSummary=session&&<section className="sessionTitle"><span className="status">{session.endedAt?'終了済み':'開催中'} · {tableLabel(sessionSize(session))}</span><h2>{session.name}</h2><p>{new Date(session.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}　·　{rounds.length} 半荘　·　{rules.calculation==='integer'?'整数（五捨六入）':'小数第1位'}</p><p>{players.map(p=>p.name).join('・')}</p></section>
+ const sessionSummary=session&&<section className="sessionTitle"><span className="status">{session.endedAt?'終了済み':'開催中'} · {tableLabel(sessionSize(session))}</span><h2>{session.name}</h2><p>{new Date(session.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}　·　{rounds.length} 半荘　·　{calculationLabels[rules.calculation]}</p><p>{players.map(p=>p.name).join('・')}</p></section>
  const share=page==='共有'&&session
  const backupPanel=<BackupPanel state={state} onNotice={notice} onRestore={next=>commit(next,()=>{select('');navigate('ホーム');notice('バックアップを復元しました。')})}/>
  return <><header><span className="tile" aria-hidden="true">中</span><strong>麻雀成績帳</strong></header><main>
@@ -118,4 +118,5 @@ function App(){
  </fieldset></main>{self&&!share&&page!=='入力'&&<nav aria-label="メインメニュー">{tabs.map((t,i)=><button key={t} aria-current={(page==='詳細'||page==='履歴'?'対局会':page)===t?'page':undefined} onClick={()=>nav(t)}><span aria-hidden="true">{icons[i]}</span>{t}</button>)}</nav>}</>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
+
 

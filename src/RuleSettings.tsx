@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {builtInPresets, defaultRules, validRuleSet, tableLabel, tableSizes, type Preset, type RuleSet, type TableSize} from './rules'
+import {builtInPresets, calculationLabels, defaultRules, validRuleSet, tableLabel, tableSizes, type CalculationMode, type Preset, type RuleSet, type TableSize} from './rules'
 
 export function RuleFields({rules,onChange}: {rules:RuleSet; onChange:(r:RuleSet)=>void}) {
   return <div className="rule-fields">
@@ -14,13 +14,14 @@ export function RuleFields({rules,onChange}: {rules:RuleSet; onChange:(r:RuleSet
     <label>箱下の精算<select value={rules.belowZero} onChange={e=>onChange({...rules,belowZero:e.target.value==='zero'?'zero':'actual'})}>
       <option value="actual">マイナス点精算</option><option value="zero">0点打ち切り</option>
     </select></label>
-    <label>ポイント計算方式<select value={rules.calculation} onChange={e=>onChange({...rules,calculation:e.target.value==='integer'?'integer':'decimal'})}>
-      <option value="decimal">小数第1位</option><option value="integer">整数（五捨六入）</option>
+    <label>ポイント計算方式<select value={rules.calculation} onChange={e=>onChange({...rules,calculation:e.target.value as CalculationMode})}>
+      {Object.entries(calculationLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select></label>
+    {rules.calculation==='ceiling'&&<p className="rule-note">2位以下のポイントを切り上げます（−13.2 pt → −13 pt）。1位は合計が0 ptになるよう調整します。</p>}
     <label className="check-label"><input type="checkbox" checked={rules.bankruptcy} onChange={e=>onChange({...rules,bankruptcy:e.target.checked})}/>飛び賞を有効にする</label>
     {rules.bankruptcy&&<label>飛び賞（pt）<input required type="number" min="0" step="0.1" value={Number.isFinite(rules.bankruptcyPoints)?rules.bankruptcyPoints:''}
       onChange={e=>onChange({...rules,bankruptcyPoints:e.target.valueAsNumber})}/></label>}
-    {!validRuleSet(rules)&&<p className="rule-note">点数とポイントの範囲を確認してください。整数計算では返し点を1,000点単位、ウマを整数で入力します。</p>}
+    {!validRuleSet(rules)&&<p className="rule-note">点数とポイントの範囲を確認してください。五捨六入では返し点を1,000点単位、ウマを整数で入力します。</p>}
   </div>
 }
 
@@ -57,4 +58,5 @@ export function PresetSettings({presets,onSave}: {presets:Preset[]; onSave:(p:Pr
     <button className="primary" disabled={!name.trim()||!validRuleSet(rules)}>プリセットを保存</button>
   </form>
 }
+
 

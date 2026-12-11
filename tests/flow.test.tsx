@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import { expect, it, vi } from 'vitest'
-import { load } from '../src/core'
+import { gameResults, load } from '../src/core'
 
 it('初回登録から負の素点の自動入力、保存、簡易共有まで操作できる', async () => {
   document.body.innerHTML='<div id="root"></div>'
@@ -31,6 +31,10 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
     fill(field,name)
     await click('メンバーを追加')
   }
+  const mode=Array.from(document.querySelectorAll('select')).find(select=>
+    Array.from(select.options).some(option=>option.textContent==='小数点切り上げ'))!
+  mode.value='ceiling'
+  mode.dispatchEvent(new Event('change',{bubbles:true}))
   await click('保存して開始')
   await click('＋　対局結果を登録')
   for(const [i,value] of ['1052','0','0'].entries()){
@@ -40,7 +44,10 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   await vi.waitFor(()=>expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-52'))
   expect(document.querySelector<HTMLInputElement>('#p3')!.value).toBe('-52')
   await click('対局結果を登録')
-  expect((await load()).games[0].rankOrder).toBeUndefined()
+  const saved=(await load()).games[0]
+  expect(saved.rankOrder).toBeUndefined()
+  expect(saved.roundSettings?.rules.calculation).toBe('ceiling')
+  expect(gameResults(saved).map(r=>r.points)).toEqual([125,-20,-40,-65])
   await click('＋　対局結果を登録')
   await click('ポイント直接入力')
   for(const [i,value] of ['54.2','12.8','-18.5'].entries()){
@@ -83,3 +90,4 @@ it('初回登録から負の素点の自動入力、保存、簡易共有まで�
   await click('成績を確認して終了')
   expect((await load()).sessions[0].chips).toEqual([-13,-2,15,0])
 },20000)
+

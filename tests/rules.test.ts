@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import {describe, expect, it} from 'vitest'
 import {backup, gameResults, restore, score, type Game, type State} from '../src/core'
-import {calculateRound, defaultRules, orderedRanks, roundRaw, seats, validBankruptcy, validRuleSet} from '../src/rules'
+import {calculateRound, defaultRules, orderedRanks, roundRaw, seats, validBankruptcy, validRuleSet, type RuleSet} from '../src/rules'
 
 const rules = defaultRules()
 const active = {...rules,bankruptcy:true}
@@ -26,6 +26,24 @@ describe('半荘のルール',()=>{
     const scores=[55000,45000,22000,-2000]
     expect(points(calculateRound(scores,false,custom,seats,0))).toEqual([65,25,-28,-62])
     expect(points(calculateRound(scores,false,{...custom,belowZero:'zero'},seats,0))).toEqual([63,25,-28,-60])
+  })
+  it('小数点切り上げはウマ込みの2位以下に適用し、1位で合計を0にする',()=>{
+    const ceiling:RuleSet={...rules,calculation:'ceiling'}
+    expect(validRuleSet(ceiling)).toBe(true)
+    expect(points(calculateRound([50000,33200,15800,1000],false,ceiling,seats,0))).toEqual([69,14,-24,-59])
+    const custom={...ceiling,uma:[30,40,-40,-30]}
+    expect(points(calculateRound([48800,35800,14800,600],false,custom,seats,0))).toEqual([68,46,-55,-59])
+    const tied=calculateRound([30000,30000,20000,20000],false,ceiling,seats,1)
+    expect(tied.map(r=>r.rank)).toEqual([2,1,3,4])
+    expect(tied.reduce((sum,r)=>sum+r.units,0)).toBe(0)
+    expect(points(calculateRound([45.8,13.2,-13.2,-45.8],true,ceiling,seats,0))).toEqual([45.8,13.2,-13.2,-45.8])
+  })
+  it('三麻でも切り上げ後に飛び賞を加えて合計0を維持する',()=>{
+    const ceiling:RuleSet={...defaultRules(10,3),calculation:'ceiling',bankruptcy:true}
+    const rows=calculateRound([55000,51600,-1600],false,ceiling,[0,1,2],0,{method:'ron',payer:2,receivers:[0,1]})
+    expect(rows.map(r=>r.basePoints)).toEqual([29,12,-41])
+    expect(points(rows)).toEqual([44,27,-71])
+    expect(rows.reduce((sum,r)=>sum+r.units,0)).toBe(0)
   })
   it('飛び賞は一人から移し、複数和了・流局では均等に分け、順位を保持する',()=>{
     const raw=[60000,30000,15000,-5000]
